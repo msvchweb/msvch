@@ -37,6 +37,7 @@ interface RoutePermission {
  */
 export const ADMIN_ROUTE_PERMISSIONS: ReadonlyArray<RoutePermission> = [
   // admin 이상
+  { prefix: "/admin/showcase", minRole: "admin" },
   { prefix: "/admin/notices", minRole: "admin" },
   { prefix: "/admin/weeklies", minRole: "admin" },
   { prefix: "/admin/masters", minRole: "admin" },

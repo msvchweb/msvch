@@ -7,6 +7,8 @@ import type { NextConfig } from "next";
  */
 const CDN_BASE_URL = process.env.NEXT_PUBLIC_CDN_BASE_URL ?? "";
 const cdnUrl = CDN_BASE_URL ? new URL(CDN_BASE_URL) : null;
+const showcaseWorker = process.env.SHOWCASE_WORKER_URL ? new URL(process.env.SHOWCASE_WORKER_URL) : null;
+const showcaseSocketOrigin = showcaseWorker ? `${showcaseWorker.protocol === "https:" ? "wss:" : "ws:"}//${showcaseWorker.host}` : "";
 
 /**
  * R2 S3 API 엔드포인트 — 브라우저가 presigned URL 로 **직접 PUT** 하는 대상이라
@@ -134,7 +136,7 @@ const nextConfig: NextConfig = {
               `media-src 'self' ${cdnUrl?.origin ?? ""} https://*.supabase.co`,
               // youtube-nocookie: 모바일 주보 영상. 재생 전까지 추적 쿠키를 심지 않는다.
               "frame-src https://www.youtube.com https://www.youtube-nocookie.com https://www.google.com",
-              `connect-src 'self' ${r2ApiOrigin} https://*.supabase.co https://generativelanguage.googleapis.com https://accounts.google.com https://kauth.kakao.com https://kapi.kakao.com`,
+              `connect-src 'self' ${r2ApiOrigin} ${showcaseSocketOrigin} https://*.supabase.co https://generativelanguage.googleapis.com https://accounts.google.com https://kauth.kakao.com https://kapi.kakao.com`,
               "font-src 'self'",
             ].join("; "),
           },

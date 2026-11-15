@@ -1,0 +1,43 @@
+export const WORLD = { width: 1280, height: 960, speed: 160, radius: 12 };
+export const spawnPosition = { x: 640, y: 858 };
+export const BOOTHS = [
+  { number: 1, x: 240, y: 180 },
+  { number: 2, x: 640, y: 180 },
+  { number: 3, x: 1040, y: 180 },
+  { number: 4, x: 160, y: 640 },
+  { number: 5, x: 480, y: 640 },
+  { number: 6, x: 800, y: 640 },
+  { number: 7, x: 1120, y: 640 },
+];
+export interface Position {
+  x: number;
+  y: number;
+}
+export function isWalkable(p: Position): boolean {
+  const r = WORLD.radius;
+  return (
+    Number.isFinite(p.x) &&
+    Number.isFinite(p.y) &&
+    p.x >= 32 + r &&
+    p.y >= 32 + r &&
+    p.x <= WORLD.width - 32 - r &&
+    p.y <= WORLD.height - 32 - r &&
+    !BOOTHS.some(
+      (b) => Math.abs(p.x - b.x) < 110 + r && Math.abs(p.y - b.y) < 68 + r,
+    )
+  );
+}
+export function canMoveTo(from: Position, to: Position): boolean {
+  if (!isWalkable(to) || !isWalkable(from)) return false;
+  const distance = Math.hypot(to.x - from.x, to.y - from.y);
+  const steps = Math.max(1, Math.ceil(distance / 8));
+  for (let i = 1; i <= steps; i++)
+    if (
+      !isWalkable({
+        x: from.x + ((to.x - from.x) * i) / steps,
+        y: from.y + ((to.y - from.y) * i) / steps,
+      })
+    )
+      return false;
+  return true;
+}

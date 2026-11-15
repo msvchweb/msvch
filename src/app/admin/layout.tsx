@@ -24,6 +24,7 @@ function roleLabel(role: string | null): string {
 }
 
 const baseNav: AdminNavItem[] = [
+  { label: "AI 작품 전시회", href: "/admin/showcase", icon: "gallery" },
   { label: "대시보드", href: "/admin", icon: "dashboard" },
   { label: "공지사항", href: "/admin/notices", icon: "notices" },
   {

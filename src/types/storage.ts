@@ -21,6 +21,8 @@ export const STORAGE_PREFIXES = [
   "board-images",
   "poster-images",
   "shorts",
+  "showcase-images",
+  "showcase-documents",
 ] as const;
 
 export type StoragePrefix = (typeof STORAGE_PREFIXES)[number];

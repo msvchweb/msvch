@@ -42,6 +42,8 @@ const IMAGE_CONTENT_TYPES = [
  * (마이그레이션 009 / 025 / 026 의 file_size_limit, allowed_mime_types)
  */
 export const PREFIX_RULES: Record<StoragePrefix, PrefixRule> = {
+  "showcase-images": { maxSize: 5 * 1024 * 1024, extensions: ["jpg", "jpeg", "png", "webp"], contentTypes: ["image/jpeg", "image/png", "image/webp"] },
+  "showcase-documents": { maxSize: 20 * 1024 * 1024, extensions: ["pdf"], contentTypes: ["application/pdf"] },
   gallery: {
     maxSize: MAX_IMAGE_SIZE,
     extensions: ALLOWED_IMAGE_EXTENSIONS,

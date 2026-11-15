@@ -24,6 +24,8 @@ import { getViewerContext } from "@/lib/boards";
 import { createApiClient } from "@/lib/supabase/api";
 import type { NextRequest } from "next/server";
 import type { StoragePrefix } from "@/types/storage";
+import { requireShowcaseAdmin } from "@/lib/showcase/admin";
+import { ShowcaseError } from "../../../shared/showcase/errors";
 
 /** `is_staff()` 로 충분한 prefix 들. */
 const STAFF_ONLY_PREFIXES: readonly StoragePrefix[] = [
@@ -47,6 +49,12 @@ export async function requireStorageWriteAccess(
   request: NextRequest,
   prefix: StoragePrefix,
 ): Promise<StorageAuthResult> {
+  if (prefix === "showcase-images" || prefix === "showcase-documents") {
+    try {
+      const { userId } = await requireShowcaseAdmin(request);
+      return { userId, supabase: await createApiClient(request) };
+    } catch (error) { if (error instanceof ShowcaseError) throw new AuthError(error.message, error.status); throw error; }
+  }
   if (STAFF_ONLY_PREFIXES.includes(prefix)) {
     const { supabase, userId } = await requireAdmin(request);
     return { supabase, userId };
