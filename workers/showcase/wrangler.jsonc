@@ -1,16 +1,17 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "msvch-showcase",
+  "account_id": "db48505a1e9a2db38f0d0ec789649de4",
   "main": "src/index.ts",
   "compatibility_date": "2026-11-14",
   "compatibility_flags": ["nodejs_compat"],
-  "workers_dev": false,
-  "vars": { "ALLOWED_ORIGINS": "http://localhost:3100,http://127.0.0.1:3100" },
+  "workers_dev": true,
+  "vars": { "ALLOWED_ORIGINS": "https://msvch-olive.vercel.app" },
   "d1_databases": [
     {
       "binding": "DB",
       "database_name": "showcase",
-      "database_id": "00000000-0000-0000-0000-000000000000",
+      "database_id": "9d404a33-0338-464f-8ac8-6fb02097cf30",
       "migrations_dir": "migrations",
     },
   ],
