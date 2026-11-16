@@ -2,6 +2,15 @@
 
 Next.js의 `/ai-course/showcase`가 입구, `/ai-course/showcase/{slug}`가 작품 상세, `/admin/showcase`가 관리 화면이다. 기존 홈페이지의 admin/master 계정만 관리할 수 있다. 작품은 1~7번 부스에 하나씩 배치한다. 준비 중인 부스에는 가짜 학생 자료를 넣지 않는다.
 
+## 현재 배포 환경 (2026-11-16)
+
+- 공개 전시장: https://msvch-olive.vercel.app/ai-course/showcase
+- 작품 관리: https://msvch-olive.vercel.app/admin/showcase
+- 실시간 서버: https://msvch-showcase.msvchphoto.workers.dev
+- Vercel 프로젝트: `msvchdev-3652/msvch`. 배포 소스 커밋: `ba0df97`.
+- 운영 D1: `showcase`. 실제 작품은 관리자 화면에서 등록한다.
+- 요청에 따라 추가 기능 테스트를 생략하고 배포했다. 배포 빌드 완료와 공개 화면·작품 목록 API·Worker health의 HTTP 200 응답만 확인했다.
+
 ## 구성
 
 - Next.js: 화면, 익명 HttpOnly 쿠키, 관리자 인증, 서명된 Worker 요청.
@@ -21,7 +30,7 @@ Next.js의 `/ai-course/showcase`가 입구, `/ai-course/showcase/{slug}`가 작�
 | `SHOWCASE_SESSION_SECRET` | 별도 값                 | 필요 없음                        |
 | `SHOWCASE_WORKER_URL`     | `http://127.0.0.1:8787` | 필요 없음                        |
 
-`wrangler.jsonc`의 all-zero D1 ID는 로컬 개발용 자리표시자다. 로컬 Worker는 원격 DB나 R2에 연결하지 않는다. 이미지 업로드는 기존 Next.js R2 설정을 사용하므로 실제 업로드가 발생한다.
+`wrangler.jsonc`에는 운영 D1 ID와 공개 주소가 설정되어 있다. 기본 `wrangler dev`와 `db:local`은 로컬 DB를 사용한다. 로컬 접속을 허용하려면 `.dev.vars`에 `ALLOWED_ORIGINS=http://localhost:3100,http://127.0.0.1:3100`을 추가한다. 이미지 업로드는 기존 Next.js R2 설정을 사용하므로 실제 업로드가 발생한다.
 
 ```powershell
 npm --prefix workers/showcase run db:local
@@ -79,7 +88,7 @@ node workers/showcase/scripts/load.mjs 60
 
 ## 검증 환경 분리
 
-운영 배포 전에 검증용 Worker 이름(`msvch-showcase-staging`)과 D1(`showcase-staging`)을 별도로 만든다. 검증용 Wrangler 설정은 별도 파일 또는 `env.staging`으로 관리하고, D1 binding, Durable Object binding, ALLOWED_ORIGINS 및 secret을 해당 환경에 명시한다. 검증용 Next.js 배포는 검증 Worker URL/키만 사용한다. 운영 DB·방 namespace·키를 검증 환경에 공유하지 않는다. 현재 저장소에는 운영/검증 Cloudflare 리소스가 생성되어 있지 않다.
+별도 검증 환경이 필요하면 검증용 Worker 이름(`msvch-showcase-staging`)과 D1(`showcase-staging`)을 만든다. 검증용 Wrangler 설정은 별도 파일 또는 `env.staging`으로 관리하고, D1 binding, Durable Object binding, ALLOWED_ORIGINS 및 secret을 해당 환경에 명시한다. 검증용 Next.js 배포는 검증 Worker URL/키만 사용한다. 운영 DB·방 namespace·키를 검증 환경에 공유하지 않는다. 현재 운영 리소스는 배포되어 있으며 별도 검증 리소스는 생성하지 않았다.
 
 ## 로컬 검증 기록 (2026-11-15)
 
