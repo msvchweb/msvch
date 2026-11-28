@@ -12,6 +12,13 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    "workers/**/node_modules/**",
+    "workers/**/.wrangler/**",
+    "workers/**/dist/**",
+    ".taste-skill/**",
+    // Unmodified design-taste assets; the framework adapter is linted separately.
+    "public/assets/showcase-taste/motion/**",
+    "public/assets/showcase-taste/moments/**",
   ]),
 ]);
 

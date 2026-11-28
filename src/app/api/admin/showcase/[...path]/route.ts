@@ -1,0 +1,8 @@
+import type { NextRequest } from "next/server";
+import { handleShowcaseApi } from "@/lib/showcase/api";
+export const dynamic = "force-dynamic";
+type Context = { params: Promise<{ path: string[] }> };
+async function handle(request: NextRequest, context: Context) {
+  return handleShowcaseApi(request, (await context.params).path, true);
+}
+export { handle as GET, handle as POST, handle as PATCH };

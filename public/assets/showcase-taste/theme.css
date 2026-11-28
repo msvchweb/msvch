@@ -1,0 +1,16 @@
+/* Showcase-only token sheet, loaded and removed with ShowcaseTheme. Kit files stay unchanged. */
+@font-face { font-family: "Geist"; src: url("/fonts/geist/geist-latin.woff2") format("woff2"); font-style: normal; font-weight: 100 900; font-display: swap; }
+@font-face { font-family: "Geist Mono"; src: url("/fonts/geist/geist-mono-latin.woff2") format("woff2"); font-style: normal; font-weight: 100 900; font-display: swap; }
+:root {
+ --p-bg:#eef0f3; --p-surface:#e2e5ea; --p-ink:#0b0c0e; --p-muted:#5d6470;
+ --p-accent:#1f2de6; --p-accent-ink:#ffffff; --p-action:#1f2de6; --p-action-ink:#ffffff;
+ --p-inv-bg:#0b0c0e; --p-inv-surface:#17181a; --p-inv-ink:#eef0f3; --p-inv-muted:#8e8f92;
+ --p-inv-accent:#eef0f3; --p-inv-accent-ink:#0b0c0e; --p-inv-action:#eef0f3; --p-inv-action-ink:#0b0c0e;
+ --font-display:"Geist",system-ui,sans-serif;
+ --font-text:"Geist",system-ui,sans-serif;
+ --font-mono:"Geist Mono",ui-monospace,"SFMono-Regular",Menlo,Consolas,monospace;
+ --display-weight:500; --display-tracking:-0.035em; --display-tracking-xl:-0.045em;
+}
+html[data-showcase] { background: #eef0f3; scroll-padding-top: 88px; }
+html[data-showcase] body { margin: 0; font-family: "Geist", "Pretendard Variable", sans-serif; }
+html[data-showcase] h1, html[data-showcase] h2, html[data-showcase] h3 { font-family: "Geist", "Pretendard Variable", sans-serif; }
