@@ -9,7 +9,11 @@ const bindings = env as Env;
 beforeAll(async () => {
   await bindings.DB.exec(migration.replace(/\n/g, " "));
 });
-function receive(ws: WebSocket, type: string): Promise<ServerMessage> {
+function receive(
+  ws: WebSocket,
+  type: string,
+  matches: (message: ServerMessage) => boolean = () => true,
+): Promise<ServerMessage> {
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => {
       ws.removeEventListener("message", listener);
@@ -17,7 +21,7 @@ function receive(ws: WebSocket, type: string): Promise<ServerMessage> {
     }, 4000);
     function listener(e: MessageEvent) {
       const value = JSON.parse(String(e.data));
-      if (value.type === type) {
+      if (value.type === type && matches(value)) {
         clearTimeout(timer);
         ws.removeEventListener("message", listener);
         resolve(value);
@@ -26,7 +30,11 @@ function receive(ws: WebSocket, type: string): Promise<ServerMessage> {
     ws.addEventListener("message", listener);
   });
 }
-async function join(room: DurableObjectStub, visitorId = crypto.randomUUID()) {
+async function join(
+  room: DurableObjectStub,
+  visitorId = crypto.randomUUID(),
+  position?: { x: number; y: number },
+) {
   const token = await signToken(
     {
       aud: "room",
@@ -42,10 +50,14 @@ async function join(room: DurableObjectStub, visitorId = crypto.randomUUID()) {
     },
     bindings.SHOWCASE_TICKET_SECRET,
   );
-  const response = await room.fetch(
-    `https://showcase.test/room?ticket=${token}`,
-    { headers: { Upgrade: "websocket", Origin: "http://localhost:3100" } },
-  );
+  const url = new URL(`https://showcase.test/room?ticket=${token}`);
+  if (position) {
+    url.searchParams.set("x", String(position.x));
+    url.searchParams.set("y", String(position.y));
+  }
+  const response = await room.fetch(url, {
+    headers: { Upgrade: "websocket", Origin: "http://localhost:3100" },
+  });
   expect(response.status).toBe(101);
   const ws = response.webSocket!;
   const snapshot = receive(ws, "room.snapshot");
@@ -115,6 +127,42 @@ it("includes stationary visitors in a new arrival's snapshot and replaces a dupl
   second.ws.close();
   replacement.ws.close();
   first.ws.close();
+});
+it("relays a valid walk when delayed moves arrive together", async () => {
+  const room = bindings.ROOMS.get(bindings.ROOMS.newUniqueId());
+  const walker = await join(room);
+  const observer = await join(room);
+  const seen = receive(observer.ws, "players.patch", (message) =>
+    message.type === "players.patch" && message.players.some((p) => p.seq > 0),
+  );
+  try {
+    for (const [seq, x] of [[1, 680], [2, 720], [3, 760]]) {
+      walker.ws.send(JSON.stringify({
+        type: "move", seq, x, y: 858, direction: "right", moving: true,
+      }));
+    }
+    expect(await seen).toMatchObject({
+      players: [expect.objectContaining({ x: 760, seq: 3 })],
+    });
+  } finally {
+    walker.ws.close();
+    observer.ws.close();
+  }
+});
+it("accepts a walk around a booth corner between position updates", async () => {
+  const room = bindings.ROOMS.get(bindings.ROOMS.newUniqueId());
+  const walker = await join(room, undefined, { x: 547, y: 733 });
+  try {
+    const moved = receive(walker.ws, "players.patch", (message) =>
+      message.type === "players.patch" && message.players.some((p) => p.x !== 547 || p.y !== 733),
+    );
+    walker.ws.send(JSON.stringify({
+      type: "move", seq: 1, x: 581, y: 685, direction: "up", moving: true,
+    }));
+    expect(await moved).toMatchObject({ players: [expect.objectContaining({ x: 581, y: 685 })] });
+  } finally {
+    walker.ws.close();
+  }
 });
 it("broadcasts chat once, acknowledges a retry, and preserves moderation on rejoin", async () => {
   const room = bindings.ROOMS.get(bindings.ROOMS.newUniqueId());

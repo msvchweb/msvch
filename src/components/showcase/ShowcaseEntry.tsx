@@ -22,6 +22,7 @@ import { showcaseRequest, ShowcaseApiError } from "@/lib/showcase/client";
 import { GuestNameForm, GuestProvider, useGuest } from "./GuestNameForm";
 import { ChatPanel } from "./ChatPanel";
 import { ProjectPanel } from "./ProjectPanel";
+import { ProjectPreview } from "./ProjectPreview";
 import { Modal } from "./Modal";
 import styles from "./showcase.module.css";
 const Game = dynamic(() => import("./ShowcaseGame"), {
@@ -144,17 +145,31 @@ function Exhibition({ projects }: { projects: ProjectDetail[] }) {
   );
   const [bubble, setBubble] = useState<ChatMessage | null>(null);
   const [nearby, setNearby] = useState<string | null>(null);
+  const [dismissedPreview, setDismissedPreview] = useState<string | null>(null);
   const [status, setStatus] = useState<ConnectionStatus>("connecting");
   const [statusText, setStatusText] = useState("");
   const [error, setError] = useState("");
   const [chatOpen, setChatOpen] = useState(false);
   const [gameError, setGameError] = useState(false);
+  const world = useRef<HTMLDivElement>(null);
+  const previewElement = useRef<HTMLElement>(null);
   const connection = useRef<RoomConnection | null>(null);
   const self = useRef("");
   const selection = useRef<{
     generation: number;
     controller?: AbortController;
   }>({ generation: 0 });
+  function focusWorld() {
+    const area = world.current;
+    if (!area) return;
+    area.focus({ preventScroll: true });
+    if (window.matchMedia("(max-width: 900px)").matches) {
+      const { bottom } = area.getBoundingClientRect();
+      if (bottom <= 0 || bottom > window.innerHeight) {
+        area.scrollIntoView({ block: "nearest" });
+      }
+    }
+  }
   function cancelSelection() {
     selection.current.generation++;
     selection.current.controller?.abort();
@@ -285,6 +300,11 @@ function Exhibition({ projects }: { projects: ProjectDetail[] }) {
     if (guest) setEntered(true);
     else setEntryOpen(true);
   }
+  const preview =
+    nearby && nearby !== dismissedPreview && !selected && !listOpen && !gameError && status === "connected"
+      ? projects.find((project) => project.slug === nearby && project.isPublished)
+      : undefined;
+  const previewBooth = preview && BOOTHS.find((booth) => booth.number === preview.boothNumber);
   return (
     <div className={styles.page} data-showcase-page>
       <ShowcaseTheme view={entered ? "world" : "entry"} />
@@ -369,6 +389,8 @@ function Exhibition({ projects }: { projects: ProjectDetail[] }) {
                   setSelected(null);
                   setListOpen(false);
                   setPlayers([]);
+                  setNearby(null);
+                  setDismissedPreview(null);
                   setError("");
                 }}
               >
@@ -398,7 +420,13 @@ function Exhibition({ projects }: { projects: ProjectDetail[] }) {
             </div>
           )}
           <div className={styles.worldLayout}>
-            <div className={styles.world}>
+            <div
+              ref={world}
+              className={styles.world}
+              role="region"
+              aria-label="전시장 조작 화면"
+              tabIndex={-1}
+            >
               {gameError ? (
                 <div className={styles.empty}>
                   <p>이 기기에서는 전시장 화면을 열지 못했어요.</p>
@@ -415,25 +443,35 @@ function Exhibition({ projects }: { projects: ProjectDetail[] }) {
                   players={players}
                   selfId={selfId}
                   enabled={!selected && !listOpen && status === "connected"}
+                  previewBoothNumber={previewBooth?.number}
+                  previewElement={previewElement}
                   bubble={bubble}
                   onMove={(message) => {
                     connection.current?.send(message);
                   }}
                   onProjectSelect={(slug) => void selectProject(slug)}
-                  onNearbyChange={setNearby}
+                  onNearbyChange={(slug) => {
+                    setNearby(slug);
+                    setDismissedPreview(null);
+                  }}
                   onError={() => setGameError(true)}
                 />
               )}
-              <span className={styles.gameHint}>
-                WASD / 방향키로 이동 · 부스를 눌러 작품 보기
-              </span>
-              {nearby && !selected && (
-                <button
-                  className={`${styles.primary} ${styles.nearby}`}
-                  onClick={() => void selectProject(nearby)}
-                >
-                  작품 보기 · E
-                </button>
+              {preview && previewBooth ? (
+                <ProjectPreview
+                  key={preview.slug}
+                  project={preview}
+                  panelRef={previewElement}
+                  onOpen={() => void selectProject(preview.slug)}
+                  onClose={() => {
+                    setDismissedPreview(preview.slug);
+                    focusWorld();
+                  }}
+                />
+              ) : (
+                <span className={styles.gameHint}>
+                  WASD / 방향키로 이동 · 부스를 눌러 작품 보기
+                </span>
               )}
             </div>
             <div className={!chatOpen ? styles.chatHidden : undefined}>
@@ -441,6 +479,7 @@ function Exhibition({ projects }: { projects: ProjectDetail[] }) {
                 messages={messages}
                 connected={status === "connected"}
                 delivery={delivery}
+                onSendAccepted={focusWorld}
                 onSend={(id, body) => {
                   setDelivery((previous) => {
                     const next = { ...previous };

@@ -1,6 +1,6 @@
 "use client";
 import Phaser from "phaser";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, type RefObject } from "react";
 import type {
   ChatMessage,
   ClientMessage,
@@ -15,6 +15,8 @@ interface Props {
   players: PlayerState[];
   selfId: string;
   enabled: boolean;
+  previewBoothNumber?: number;
+  previewElement: RefObject<HTMLElement | null>;
   bubble: ChatMessage | null;
   onMove(message: Extract<ClientMessage, { type: "move" }>): void;
   onProjectSelect(slug: string): void;
@@ -37,16 +39,21 @@ export default function ShowcaseGame(props: Props) {
         onProjectSelect: (slug) => latest.current.onProjectSelect(slug),
         onNearbyChange: (slug) => latest.current.onNearbyChange(slug),
         onReady: () => clearTimeout(timer),
+        onError: () => {
+          clearTimeout(timer);
+          latest.current.onError();
+        },
       });
       next.selfId = latest.current.selfId;
       next.players = latest.current.players;
+      next.previewOpen = latest.current.previewBoothNumber !== undefined;
       scene.current = next;
       game = new Phaser.Game({
         type: Phaser.AUTO,
         parent: container.current!,
         width: container.current!.clientWidth,
         height: container.current!.clientHeight,
-        backgroundColor: "#d4dfc8",
+        backgroundColor: "#352922",
         pixelArt: true,
         roundPixels: true,
         scene: next,
@@ -54,6 +61,27 @@ export default function ShowcaseGame(props: Props) {
         input: { keyboard: true },
         banner: false,
         audio: { noAudio: true },
+      });
+      let lastPanel: HTMLElement | null = null;
+      let lastPosition = "";
+      game.events.on(Phaser.Core.Events.POST_RENDER, () => {
+        const { previewBoothNumber, previewElement } = latest.current;
+        const panel = previewElement.current;
+        if (!panel || previewBoothNumber === undefined) {
+          lastPanel = null;
+          return;
+        }
+        const anchor = next.getPreviewAnchor(previewBoothNumber);
+        if (!anchor) return;
+        const position = `${anchor.x}:${anchor.bottom}:${anchor.height}:${anchor.maxWidth}`;
+        if (panel === lastPanel && position === lastPosition) return;
+        panel.style.setProperty("--desk-center", `${anchor.x}px`);
+        panel.style.setProperty("--desk-bottom", `${anchor.bottom}px`);
+        panel.style.setProperty("--desk-height", `${anchor.height}px`);
+        panel.style.setProperty("--desk-width-limit", `${anchor.maxWidth}px`);
+        panel.dataset.positioned = "true";
+        lastPanel = panel;
+        lastPosition = position;
       });
     } catch {
       clearTimeout(timer);
@@ -70,8 +98,9 @@ export default function ShowcaseGame(props: Props) {
       scene.current.selfId = props.selfId;
       scene.current.players = props.players;
       scene.current.enabled = props.enabled;
+      scene.current.previewOpen = props.previewBoothNumber !== undefined;
     }
-  }, [props.selfId, props.players, props.enabled]);
+  }, [props.selfId, props.players, props.enabled, props.previewBoothNumber]);
   useEffect(() => {
     if (props.bubble) scene.current?.showBubble(props.bubble);
   }, [props.bubble]);

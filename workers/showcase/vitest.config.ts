@@ -6,6 +6,7 @@ export default defineConfig({
       wrangler: { configPath: "./wrangler.jsonc" },
       miniflare: {
         bindings: {
+          ALLOWED_ORIGINS: "http://localhost:3100",
           SHOWCASE_SERVICE_SECRET:
             "test-service-secret-with-at-least-thirty-two-characters",
           SHOWCASE_TICKET_SECRET:

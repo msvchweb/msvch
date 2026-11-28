@@ -6,11 +6,13 @@ export function ChatPanel({
   messages,
   connected,
   onSend,
+  onSendAccepted,
   delivery,
 }: {
   messages: ChatMessage[];
   connected: boolean;
   onSend(id: string, body: string): boolean;
+  onSendAccepted?(): void;
   delivery: Record<string, "sent" | "failed">;
 }) {
   const [draft, setDraft] = useState("");
@@ -47,6 +49,7 @@ export function ChatPanel({
       setPending({ id, body });
       setTimedOut(false);
       setNotice("");
+      onSendAccepted?.();
     } else setNotice("연결 상태를 확인한 뒤 다시 보내 주세요.");
   }
   const waiting = Boolean(
@@ -93,7 +96,7 @@ export function ChatPanel({
         className={styles.chatForm}
         onSubmit={(e) => {
           e.preventDefault();
-          if (!composing.current) send();
+          if (!composing.current && !waiting) send();
         }}
       >
         <label className={styles.srOnly} htmlFor="showcase-chat">
@@ -116,10 +119,14 @@ export function ChatPanel({
             composing.current = false;
           }}
           onKeyDown={(e) => {
-            if (e.key === "Enter" && !e.shiftKey) {
+            if (
+              e.key === "Enter" &&
+              !e.shiftKey &&
+              !e.nativeEvent.isComposing &&
+              !composing.current
+            ) {
               e.preventDefault();
-              if (!e.nativeEvent.isComposing && !composing.current && !waiting)
-                send();
+              if (!waiting) send();
             }
           }}
         />

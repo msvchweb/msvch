@@ -3,6 +3,7 @@ import { createContext, useContext, useEffect, useState } from "react";
 import { COLORS, type AvatarColor } from "../../../shared/showcase/protocol";
 import { showcaseRequest } from "@/lib/showcase/client";
 import styles from "./showcase.module.css";
+import { AVATAR_OUTFIT, SCHOOL_ART } from "./visuals";
 export interface GuestProfile {
   nickname: string;
   color: AvatarColor;
@@ -99,7 +100,16 @@ export function GuestNameForm({
               aria-label={`${{ mint: "민트", coral: "코랄", blue: "파랑", gold: "노랑", lavender: "보라", rose: "분홍" }[key]} 캐릭터`}
               aria-pressed={color === key}
               onClick={() => setColor(key)}
-            />
+            >
+              <span
+                aria-hidden="true"
+                className={styles.avatarPreview}
+                style={{
+                  backgroundImage: `url(${SCHOOL_ART.avatars})`,
+                  backgroundPositionY: -96 * AVATAR_OUTFIT[key],
+                }}
+              />
+            </button>
           ))}
         </div>
       </fieldset>

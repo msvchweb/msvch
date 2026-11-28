@@ -74,7 +74,7 @@ describe("exhibition trust boundaries", () => {
       canMoveTo(spawnPosition, { x: spawnPosition.x + 10, y: spawnPosition.y }),
     ).toBe(true);
     expect(canMoveTo(spawnPosition, { x: -1, y: 200 })).toBe(false);
-    expect(canMoveTo({ x: 220, y: 80 }, { x: 220, y: 330 })).toBe(false);
+    expect(canMoveTo({ x: 240, y: 218 }, { x: 240, y: 414 })).toBe(false);
   });
   it("rejects modified, expired and wrong-purpose tokens", async () => {
     const key = "test-secret-that-is-at-least-thirty-two-characters";

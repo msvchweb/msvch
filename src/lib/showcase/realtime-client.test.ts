@@ -111,3 +111,21 @@ it("does not send chat while disconnected and cancels work on unmount", async ()
   await vi.advanceTimersByTimeAsync(120000);
   expect(sockets).toHaveLength(1);
 });
+it("retries an open socket that never receives an admission snapshot", async () => {
+  vi.useFakeTimers();
+  vi.stubGlobal("WebSocket", FakeSocket);
+  const room = connectRoom({
+    getTicket: async () => ({ url: "ws://localhost:8787/room", ticket: "signed" }),
+    onEvent: () => {},
+    onStatus: () => {},
+  });
+  try {
+    await vi.advanceTimersByTimeAsync(0);
+    sockets[0].onopen?.();
+    await vi.advanceTimersByTimeAsync(10000);
+    expect(sockets[0].readyState).toBe(3);
+    expect(sockets).toHaveLength(2);
+  } finally {
+    room.close();
+  }
+});

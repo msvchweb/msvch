@@ -1,5 +1,10 @@
 import Phaser from "phaser";
-import { BOOTHS, WORLD, canMoveTo } from "../../../shared/showcase/map";
+import {
+  BOOTH_FOOTPRINT,
+  BOOTHS,
+  WORLD,
+  canMoveTo,
+} from "../../../shared/showcase/map";
 import {
   COLORS,
   type ChatMessage,
@@ -7,27 +12,56 @@ import {
   type PlayerState,
   type ProjectDetail,
 } from "../../../shared/showcase/protocol";
+import { AVATAR_FRAME, AVATAR_OUTFIT, SCHOOL_ART } from "./visuals";
+import { getNearbyProject } from "./proximity";
+
+const WALK_FRAMES = [1, 0, 2, 0];
+const DIRECTION_ROW = { down: 0, left: 1, right: 1, up: 2 };
+const LABEL_FONT = "Geist, Pretendard Variable, sans-serif";
+
+function fitLine(
+  label: Phaser.GameObjects.Text,
+  value: string,
+  width: number,
+  truncated = false,
+): string {
+  if (!truncated && label.context.measureText(value).width <= width) return value;
+  const characters = Array.from(value.trimEnd());
+  while (characters.length && label.context.measureText(`${characters.join("")}…`).width > width)
+    characters.pop();
+  return `${characters.join("").trimEnd()}…`;
+}
+
 export interface GameHandlers {
   onMove(message: Extract<ClientMessage, { type: "move" }>): void;
   onProjectSelect(slug: string): void;
   onNearbyChange(slug: string | null): void;
   onReady(): void;
+  onError(): void;
 }
 interface Avatar {
   container: Phaser.GameObjects.Container;
-  bubble: Phaser.GameObjects.Text;
-  face: Phaser.GameObjects.Graphics;
-  facing: string;
+  nameplate: Phaser.GameObjects.Container;
+  nameHeight: number;
+  bubble: Phaser.GameObjects.Container;
+  bubbleText: Phaser.GameObjects.Text;
+  bubbleFrame: Phaser.GameObjects.Graphics;
+  bubbleTimer?: Phaser.Time.TimerEvent;
+  sprite: Phaser.GameObjects.Sprite;
+  firstFrame: number;
+  facing: PlayerState["direction"];
   x: number;
   y: number;
-  target: PlayerState;
 }
 export class ShowcaseScene extends Phaser.Scene {
   selfId = "";
   enabled = true;
+  previewOpen = false;
   joystick = { x: 0, y: 0 };
   players: PlayerState[] = [];
   private avatars = new Map<string, Avatar>();
+  private desks = new Map<number, Phaser.GameObjects.Image>();
+  private boothLabels: { label: Phaser.GameObjects.Text; title: string }[] = [];
   private keyboard?: Record<string, Phaser.Input.Keyboard.Key>;
   private lastSend = 0;
   private wasMoving = false;
@@ -40,217 +74,219 @@ export class ShowcaseScene extends Phaser.Scene {
   ) {
     super("showcase");
   }
+  preload() {
+    this.load.image("school-room", SCHOOL_ART.room);
+    this.load.image("school-booth", SCHOOL_ART.booth);
+    this.load.spritesheet("school-avatars", SCHOOL_ART.avatars, {
+      frameWidth: AVATAR_FRAME.width,
+      frameHeight: AVATAR_FRAME.height,
+    });
+  }
   create() {
-    const floor = this.add.graphics();
-    floor.fillStyle(0xa6b5c6).fillRect(0, 0, WORLD.width, WORLD.height);
-    floor
-      .fillStyle(0xcbd5e0)
-      .fillRect(24, 24, WORLD.width - 48, WORLD.height - 48);
-    for (let y = 32; y < WORLD.height - 32; y += 32)
-      for (let x = 32; x < WORLD.width - 32; x += 32)
-        floor
-          .fillStyle((x / 32 + y / 32) % 2 ? 0xe7ecf1 : 0xe2e8ee)
-          .fillRect(x, y, 31, 31);
-    floor.fillStyle(0xd0dbe7).fillRoundedRect(350, 355, 580, 140, 16);
-    floor.lineStyle(2, 0xb4c4d6).strokeRoundedRect(365, 370, 550, 110, 10);
+    if (
+      !["school-room", "school-booth", "school-avatars"].every((key) =>
+        this.textures.exists(key),
+      )
+    ) {
+      this.handlers.onError();
+      return;
+    }
     this.add
-      .text(640, 405, "우리의 작은 전시회", {
-        fontFamily: "Geist, Pretendard Variable, sans-serif",
-        fontSize: "20px",
-        color: "#405773",
-        fontStyle: "bold",
-      })
-      .setOrigin(0.5);
-    this.add
-      .text(640, 443, "AI  ·  CREATIVE  SHOWCASE", {
-        fontFamily: "Geist Mono, monospace",
-        fontSize: "13px",
-        color: "#5c718b",
-        letterSpacing: 3,
-      })
-      .setOrigin(0.5);
-    this.add
-      .text(640, 77, "우리의 첫 번째 작품 전시회", {
-        fontFamily: "Geist, Pretendard Variable, sans-serif",
-        fontSize: "24px",
-        color: "#293e59",
-        fontStyle: "bold",
-      })
-      .setOrigin(0.5);
-    for (const [index, booth] of BOOTHS.entries()) {
+      .image(0, 0, "school-room")
+      .setOrigin(0)
+      .setDisplaySize(WORLD.width, WORLD.height)
+      .setDepth(-1);
+    for (const booth of BOOTHS) {
       const project = this.projects.find((p) => p.boothNumber === booth.number);
-      const color = [
-        0x5267c9, 0x6c8ca6, 0x729d9a, 0xc3aa77, 0x6d86a5, 0x979f7b, 0xaf8e7f,
-      ][index];
-      const stand = this.add.graphics().setPosition(booth.x, booth.y);
-      stand.fillStyle(0x344963, 0.15).fillRoundedRect(-112, -60, 224, 143, 9);
-      stand.fillStyle(0xa8b8cb).fillRoundedRect(-110, -68, 220, 136, 7);
-      stand.fillStyle(0xf7f9fc).fillRoundedRect(-104, -62, 208, 120, 4);
-      stand.fillStyle(color).fillRoundedRect(-82, -48, 164, 65, 3);
-      stand
-        .fillStyle(0xffffff, 0.65)
-        .fillRoundedRect(-65, -35, 130, 8, 2)
-        .fillRoundedRect(-65, -20, 80, 5, 2)
-        .fillRoundedRect(-65, -8, 105, 5, 2);
+      const depth = booth.y + BOOTH_FOOTPRINT.height / 2;
       this.add
-        .text(
-          booth.x,
-          booth.y + 37,
-          project
-            ? Array.from(project.title).slice(0, 17).join("")
-            : "작품을 준비하고 있어요",
-          {
-            fontFamily: "Geist, Pretendard Variable, sans-serif",
-            fontSize: "13px",
-            color: "#34485f",
-            fontStyle: "bold",
-          },
-        )
-        .setOrigin(0.5);
-      this.add
-        .text(
-          booth.x - 92,
-          booth.y - 84,
-          String(booth.number).padStart(2, "0"),
-          {
-            fontFamily: "Geist Mono, monospace",
-            fontSize: "12px",
-            color: "#ffffff",
-            backgroundColor: "#1f2de6",
-            padding: { x: 7, y: 4 },
-          },
-        )
-        .setOrigin(0, 0.5);
-      this.add
-        .text(booth.x, booth.y + 99, project?.authorName ?? "COMING SOON", {
-          fontFamily: "Geist, Pretendard Variable, sans-serif",
-          fontSize: "12px",
-          color: "#566a80",
+        .ellipse(booth.x, depth - 6, 150, 28, 0x6a4332, 0.22)
+        .setDepth(depth);
+      const desk = this.add
+        .image(booth.x, depth, "school-booth")
+        .setOrigin(0.5, 1)
+        .setDepth(depth);
+      this.desks.set(booth.number, desk);
+      const title = `${String(booth.number).padStart(2, "0")}  ${project?.title ?? "작품 준비 중"}`;
+      const label = this.add
+        .text(booth.x, depth, "", {
+          fontFamily: LABEL_FONT,
+          fontSize: "17px",
+          color: "#322630",
+          backgroundColor: "#fff1d3",
+          padding: { x: 8, y: 5 },
+          fontStyle: "bold",
+          align: "center",
         })
-        .setOrigin(0.5);
+        .setOrigin(0.5, 0)
+        .setDepth(depth);
+      this.boothLabels.push({ label, title });
       if (project)
         this.add
-          .zone(booth.x, booth.y, 230, 145)
+          .zone(
+            booth.x,
+            depth - desk.displayHeight,
+            desk.displayWidth,
+            desk.displayHeight + 34,
+          )
+          .setOrigin(0.5, 0)
           .setInteractive({ useHandCursor: true })
           .on("pointerdown", () => this.handlers.onProjectSelect(project.slug));
     }
-    for (const x of [73, 1207])
-      for (const y of [340, 490, 850]) {
-        const plant = this.add.graphics();
-        plant.fillStyle(0x8e9bac).fillRect(x - 12, y + 13, 24, 21);
-        plant.fillStyle(0x567c6d).fillCircle(x, y, 22);
-        plant.fillStyle(0x779a88).fillCircle(x - 7, y - 6, 13);
-        plant.fillStyle(0x9ab4a4).fillCircle(x + 7, y - 11, 10);
-      }
-    this.add
-      .text(640, 912, "↑  자유롭게 걸으며 작품을 만나 보세요  ↑", {
-        fontFamily: "Geist, Pretendard Variable, sans-serif",
-        fontSize: "12px",
-        color: "#566d86",
-      })
-      .setOrigin(0.5);
     this.keyboard = this.input.keyboard?.addKeys(
-      "W,A,S,D,UP,DOWN,LEFT,RIGHT,E",
+      "W,A,S,D,UP,DOWN,LEFT,RIGHT",
       false,
     ) as Record<string, Phaser.Input.Keyboard.Key>;
     // Let Phaser receive the key before suppressing browser scrolling.
     this.input.keyboard?.on("keydown", (event: KeyboardEvent) => {
-      if (
-        this.enabled &&
-        !document.querySelector("dialog[open]") &&
-        !document.activeElement?.matches(
-          "input,textarea,select,[contenteditable=true]",
-        ) &&
-        ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", " "].includes(
-          event.key,
-        )
-      )
+      if (!this.acceptsInput()) return;
+      if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", " "].includes(event.key))
         event.preventDefault();
+      if (event.code === "KeyE" && !event.repeat && !event.ctrlKey && !event.metaKey && !event.altKey && this.nearby)
+        this.handlers.onProjectSelect(this.nearby);
     });
-    this.cameras.main.setBounds(0, 0, WORLD.width, WORLD.height);
     this.scale.on("resize", this.resize, this);
     this.resize();
     this.ready = true;
     this.handlers.onReady();
   }
+  getPreviewAnchor(boothNumber: number) {
+    const desk = this.desks.get(boothNumber);
+    if (!desk) return;
+    const camera = this.cameras.main;
+    // The center of the camera's view and its zoom locate the desk on the canvas.
+    const x = camera.x + camera.width / 2 + (desk.x - camera.midPoint.x) * camera.zoom;
+    const y = camera.y + camera.height / 2 + (desk.y - camera.midPoint.y) * camera.zoom;
+    return {
+      x: Math.round(x),
+      bottom: Math.ceil(y),
+      height: Math.ceil(desk.displayHeight * camera.zoom),
+      maxWidth: Math.floor(420 * camera.zoom),
+    };
+  }
   private resize() {
     const camera = this.cameras.main;
     const mobile = this.scale.width < 700;
-    camera.setZoom(
-      mobile
-        ? 1
-        : Math.min(
+    if (mobile) {
+      camera.setBounds(0, 0, WORLD.width, WORLD.height).setZoom(1);
+    } else {
+      this.followedId = "";
+      camera
+        .stopFollow()
+        .removeBounds()
+        .setZoom(
+          Math.min(
             this.scale.width / WORLD.width,
             this.scale.height / WORLD.height,
           ),
-    );
-    if (!mobile) {
-      this.followedId = "";
-      camera.stopFollow();
-      camera.centerOn(WORLD.width / 2, WORLD.height / 2);
+        )
+        .centerOn(WORLD.width / 2, WORLD.height / 2);
     }
+    const unit = 1 / camera.zoom;
+    const titleWidth = Math.min(200, Math.max(72, 320 * camera.zoom - 16)) - 16;
+    for (const { label, title } of this.boothLabels) {
+      label.setWordWrapWidth(titleWidth, true).setScale(unit);
+      label.setY(label.depth + 6 * unit);
+      const lines = label.getWrappedText(title);
+      label.setText(
+        lines.length > 2
+          ? [lines[0], fitLine(label, lines[1], titleWidth, true)]
+          : lines,
+      );
+    }
+    for (const avatar of this.avatars.values()) this.scaleAvatarLabels(avatar);
   }
   private makeAvatar(player: PlayerState): Avatar {
-    const draw = this.add.graphics();
+    const firstFrame = AVATAR_OUTFIT[player.color] * 9;
+    const shadow = this.add.ellipse(0, 0, 30, 9, 0x482a22, 0.24);
+    const sprite = this.add
+      .sprite(0, 0, "school-avatars", firstFrame)
+      .setOrigin(0.5, 1);
     const color = Phaser.Display.Color.HexStringToColor(
       COLORS[player.color],
     ).color;
-    draw.fillStyle(0x3f5237, 0.18).fillEllipse(0, 6, 27, 10);
-    draw.fillStyle(0x334841).fillRect(-8, 0, 6, 8).fillRect(2, 0, 6, 8);
-    draw.fillStyle(color).fillRoundedRect(-10, -14, 20, 18, 3);
-    draw.fillStyle(0xeac7a1).fillRect(-7, -27, 14, 14);
-    draw.fillStyle(0x4b4137).fillRect(-8, -30, 16, 7).fillRect(-8, -24, 3, 6);
-    const face = this.add.graphics();
     const label = this.add
-      .text(0, -42, player.nickname, {
-        fontFamily: "Geist, Pretendard Variable, sans-serif",
-        fontSize: "11px",
-        color: "#293b52",
-        backgroundColor: "#fffffff0",
-        padding: { x: 6, y: 3 },
+      .text(6, 0, player.nickname, {
+        fontFamily: LABEL_FONT,
+        fontSize: "15px",
+        fontStyle: "bold",
+        color: "#8cf7e4",
+        stroke: "#241921",
+        strokeThickness: 3,
       })
-      .setOrigin(0.5);
-    const bubble = this.add
-      .text(0, -70, "", {
-        fontFamily: "Geist, Pretendard Variable, sans-serif",
-        fontSize: "12px",
-        color: "#293b52",
-        backgroundColor: "#ffffff",
-        padding: { x: 10, y: 7 },
-        wordWrap: { width: 170 },
+      .setOrigin(0.5, 1);
+    label.setText(fitLine(label, player.nickname, 192));
+    const badge = this.add
+      .circle(-label.width / 2 - 2, -label.height / 2, 3.5, color)
+      .setStrokeStyle(1.5, 0x241921);
+    const nameplate = this.add.container(0, 0, [badge, label]);
+    const bubbleFrame = this.add.graphics();
+    const bubbleText = this.add
+      .text(0, -14, "", {
+        fontFamily: LABEL_FONT,
+        fontSize: "16px",
+        color: "#392719",
+        wordWrap: { width: 224, useAdvancedWrap: true },
       })
       .setOrigin(0.5, 1)
-      .setVisible(false);
+      .setLineSpacing(4);
+    const bubble = this.add.container(0, 0, [bubbleFrame, bubbleText]).setVisible(false);
     const container = this.add.container(player.x, player.y, [
-      draw,
-      face,
-      label,
+      shadow,
+      sprite,
+      nameplate,
       bubble,
     ]);
-    return {
+    const avatar: Avatar = {
       container,
+      nameplate,
+      nameHeight: label.height,
       bubble,
-      face,
-      facing: "",
+      bubbleText,
+      bubbleFrame,
+      sprite,
+      firstFrame,
+      facing: player.direction,
       x: player.x,
       y: player.y,
-      target: player,
     };
+    this.scaleAvatarLabels(avatar);
+    return avatar;
   }
-  private faceDirection(avatar: Avatar, direction: PlayerState["direction"]) {
-    if (avatar.facing === direction) return;
+  private scaleAvatarLabels(avatar: Avatar) {
+    const unit = 1 / this.cameras.main.zoom;
+    const nameY = -AVATAR_FRAME.height - 3 * unit;
+    avatar.nameplate.setY(nameY).setScale(unit);
+    avatar.bubble.setY(nameY - (avatar.nameHeight + 6) * unit).setScale(unit);
+  }
+  private acceptsInput() {
+    return (
+      this.enabled &&
+      !document.hidden &&
+      !document.activeElement?.matches("input, textarea, select, [contenteditable=true]") &&
+      !document.querySelector("dialog[open]")
+    );
+  }
+  private poseAvatar(
+    avatar: Avatar,
+    direction: PlayerState["direction"],
+    moving: boolean,
+    time: number,
+  ) {
     avatar.facing = direction;
-    const face = avatar.face.clear().fillStyle(0x4b4137);
-    if (direction === "up") face.fillRect(-7, -24, 14, 10);
-    else if (direction === "left") face.fillRect(-6, -21, 2, 2);
-    else if (direction === "right") face.fillRect(4, -21, 2, 2);
-    else face.fillRect(-4, -21, 2, 2).fillRect(3, -21, 2, 2);
+    const step = moving
+      ? WALK_FRAMES[Math.floor(time / 125) % WALK_FRAMES.length]
+      : 0;
+    const frame = avatar.firstFrame + DIRECTION_ROW[direction] * 3 + step;
+    if (Number(avatar.sprite.frame.name) !== frame) avatar.sprite.setFrame(frame);
+    avatar.sprite.setFlipX(direction === "left");
   }
   update(time: number, delta: number) {
     if (!this.ready) return;
     const live = new Set(this.players.map((player) => player.id));
     for (const [id, avatar] of this.avatars)
       if (!live.has(id)) {
+        avatar.bubbleTimer?.remove();
         avatar.container.destroy();
         this.avatars.delete(id);
       }
@@ -260,44 +296,30 @@ export class ShowcaseScene extends Phaser.Scene {
         avatar = this.makeAvatar(player);
         this.avatars.set(player.id, avatar);
       }
-      if (avatar.target !== player) {
-        avatar.target = player;
-        if (
-          player.id === this.selfId &&
-          Math.hypot(avatar.x - player.x, avatar.y - player.y) > 90
-        ) {
-          avatar.x = player.x;
-          avatar.y = player.y;
-        }
-      }
-      if (player.id !== this.selfId) {
-        this.faceDirection(avatar, player.direction);
-        const ratio = Math.min(1, delta / 120);
-        avatar.x += (player.x - avatar.x) * ratio;
-        avatar.y += (player.y - avatar.y) * ratio;
-      }
+      // A new connection spawns a new avatar. During play, local input owns its position.
+      if (player.id === this.selfId) continue;
+      this.poseAvatar(avatar, player.direction, player.moving, time);
+      const ratio = Math.min(1, delta / 120);
+      avatar.x += (player.x - avatar.x) * ratio;
+      avatar.y += (player.y - avatar.y) * ratio;
       avatar.container
-        .setPosition(
-          avatar.x,
-          avatar.y + (player.moving ? Math.sin(time / 85) * 1.2 : 0),
-        )
+        .setPosition(avatar.x, avatar.y)
         .setDepth(avatar.y);
     }
     const self = this.avatars.get(this.selfId);
     if (!self) return;
-    if (this.scale.width < 700 && this.followedId !== this.selfId) {
-      this.followedId = this.selfId;
-      this.cameras.main.startFollow(self.container, true, 0.12, 0.12);
+    if (this.scale.width < 700) {
+      const camera = this.cameras.main;
+      if (this.followedId !== this.selfId) {
+        this.followedId = this.selfId;
+        camera.startFollow(self.container, true, 0.12, 0.12);
+      }
+      // Leave room above the local avatar and its labels when the preview is open.
+      camera.setFollowOffset(0, this.previewOpen ? 110 : 0);
     }
-    const active = document.activeElement;
-    const canInput =
-      this.enabled &&
-      !document.hidden &&
-      !active?.matches("input, textarea, select, [contenteditable=true]") &&
-      !document.querySelector("dialog[open]");
     let dx = 0,
       dy = 0;
-    if (canInput) {
+    if (this.acceptsInput()) {
       const k = this.keyboard;
       dx =
         this.joystick.x +
@@ -327,11 +349,9 @@ export class ShowcaseScene extends Phaser.Scene {
         : dy > 0
           ? "down"
           : "up"
-      : self.target.direction;
-    this.faceDirection(self, direction);
-    self.container
-      .setPosition(self.x, self.y + (moving ? Math.sin(time / 85) * 1.2 : 0))
-      .setDepth(self.y);
+      : self.facing;
+    this.poseAvatar(self, direction, moving, time);
+    self.container.setPosition(self.x, self.y).setDepth(self.y);
     if (
       (moving && time - this.lastSend >= 250) ||
       (!moving && this.wasMoving)
@@ -347,32 +367,38 @@ export class ShowcaseScene extends Phaser.Scene {
       });
     }
     this.wasMoving = moving;
-    const near = BOOTHS.find(
-      (booth) => Math.hypot(booth.x - self.x, booth.y - self.y) < 190,
-    );
-    const slug = near
-      ? (this.projects.find((p) => p.boothNumber === near.number)?.slug ?? null)
-      : null;
+    const slug = getNearbyProject(self, this.projects, this.nearby);
     if (slug !== this.nearby) {
       this.nearby = slug;
       this.handlers.onNearbyChange(slug);
     }
-    if (
-      canInput &&
-      slug &&
-      this.keyboard &&
-      Phaser.Input.Keyboard.JustDown(this.keyboard.E)
-    )
-      this.handlers.onProjectSelect(slug);
   }
   showBubble(message: ChatMessage) {
     const avatar = this.avatars.get(message.senderId);
     if (!avatar) return;
-    avatar.bubble
-      .setText(Array.from(message.body).slice(0, 45).join(""))
-      .setVisible(true);
-    this.time.delayedCall(4000, () => {
-      if (avatar.bubble.active) avatar.bubble.setVisible(false);
+    const { bubble, bubbleText, bubbleFrame } = avatar;
+    const body = Array.from(message.body);
+    const caption = body.length > 45 ? `${body.slice(0, 44).join("")}…` : message.body;
+    const lines = bubbleText.getWrappedText(caption);
+    bubbleText.setText(
+      lines.length > 3
+        ? [lines[0], lines[1], fitLine(bubbleText, lines[2], 224, true)]
+        : lines,
+    );
+    const width = bubbleText.width + 20;
+    const height = bubbleText.height + 14;
+    bubbleFrame.clear()
+      .fillStyle(0xfff6df)
+      .fillRoundedRect(-width / 2, -7 - height, width, height, 10)
+      .lineStyle(1.5, 0x503827)
+      .strokeRoundedRect(-width / 2, -7 - height, width, height, 10)
+      .fillTriangle(-7, -8.5, 7, -8.5, 0, 0)
+      .strokePoints([{ x: -6, y: -7 }, { x: 0, y: 0 }, { x: 6, y: -7 }]);
+    bubble.setVisible(true);
+    avatar.bubbleTimer?.remove();
+    avatar.bubbleTimer = this.time.delayedCall(4000, () => {
+      bubble.setVisible(false);
+      avatar.bubbleTimer = undefined;
     });
   }
 }

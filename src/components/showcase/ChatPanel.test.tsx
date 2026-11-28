@@ -38,16 +38,64 @@ it("clears only the acknowledged draft and allows retry with the same ID after a
 });
 it("keeps Korean composition Enter from sending, and retains an unsent draft offline", () => {
   const send = vi.fn(() => true);
+  const onSendAccepted = vi.fn();
   const { rerender } = render(
-    <ChatPanel messages={[]} connected onSend={send} delivery={{}} />,
+    <ChatPanel
+      messages={[]}
+      connected
+      onSend={send}
+      onSendAccepted={onSendAccepted}
+      delivery={{}}
+    />,
   );
   const input = screen.getByLabelText("전체 채팅 메시지");
   fireEvent.change(input, { target: { value: "안녕하세요" } });
+  fireEvent.compositionStart(input);
   fireEvent.keyDown(input, { key: "Enter", isComposing: true });
   expect(send).not.toHaveBeenCalled();
+  expect(onSendAccepted).not.toHaveBeenCalled();
+  fireEvent.compositionEnd(input);
   rerender(
     <ChatPanel messages={[]} connected={false} onSend={send} delivery={{}} />,
   );
   expect(input).toHaveValue("안녕하세요");
   expect(screen.getByRole("button", { name: "보내기" })).toBeDisabled();
+});
+
+it("returns control as soon as a message is accepted for sending", () => {
+  const release = vi.fn();
+  render(
+    <ChatPanel
+      messages={[]}
+      connected
+      onSend={() => true}
+      onSendAccepted={release}
+      delivery={{}}
+    />,
+  );
+  const input = screen.getByLabelText("전체 채팅 메시지");
+  fireEvent.change(input, { target: { value: "이제 이동할게요" } });
+  fireEvent.keyDown(input, { key: "Enter" });
+  expect(release).toHaveBeenCalledTimes(1);
+  expect(input).toHaveValue("이제 이동할게요");
+});
+
+it("keeps the input focused when the connection refuses a send", () => {
+  const release = vi.fn();
+  render(
+    <ChatPanel
+      messages={[]}
+      connected
+      onSend={() => false}
+      onSendAccepted={release}
+      delivery={{}}
+    />,
+  );
+  const input = screen.getByLabelText("전체 채팅 메시지");
+  input.focus();
+  fireEvent.change(input, { target: { value: "다시 보낼 메시지" } });
+  fireEvent.keyDown(input, { key: "Enter" });
+  expect(release).not.toHaveBeenCalled();
+  expect(input).toHaveFocus();
+  expect(input).toHaveValue("다시 보낼 메시지");
 });

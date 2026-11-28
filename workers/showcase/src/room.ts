@@ -26,6 +26,7 @@ interface Connection {
   player: PlayerState;
   joinedAt: number;
   lastMoveAt: number;
+  moveCredit: number;
   window: number;
   messages: number;
   moves: number;
@@ -39,6 +40,19 @@ type ChatRow = {
   created_at: number;
 };
 const DAY = 86400000;
+const MAX_MOVE_CREDIT = WORLD.speed;
+
+function canReach(from: PlayerState, to: { x: number; y: number }) {
+  if (canMoveTo(from, to)) return true;
+  // A client can go around a corner between the two samples we receive.
+  const horizontalFirst = { x: to.x, y: from.y };
+  const verticalFirst = { x: from.x, y: to.y };
+  return (
+    (canMoveTo(from, horizontalFirst) && canMoveTo(horizontalFirst, to)) ||
+    (canMoveTo(from, verticalFirst) && canMoveTo(verticalFirst, to))
+  );
+}
+
 function chat(row: ChatRow): ChatMessage {
   return {
     id: row.id,
@@ -190,6 +204,7 @@ export class ShowcaseRoom extends DurableObject<Env> {
         },
         joinedAt: now,
         lastMoveAt: now,
+        moveCredit: MAX_MOVE_CREDIT,
         window: Math.floor(now / 1000),
         messages: 0,
         moves: 0,
@@ -268,10 +283,15 @@ export class ShowcaseRoom extends DurableObject<Env> {
           message.x - state.player.x,
           message.y - state.player.y,
         );
+        // Refill over time so a short burst of delayed packets can still be accepted.
+        const credit = Math.min(
+          MAX_MOVE_CREDIT,
+          (state.moveCredit ?? MAX_MOVE_CREDIT) +
+            (WORLD.speed * Math.max(0, now - state.lastMoveAt)) / 1000,
+        );
         if (
-          distance >
-            (WORLD.speed * Math.min(1000, now - state.lastMoveAt)) / 1000 + 4 ||
-          !canMoveTo(state.player, message)
+          distance > credit + 4 ||
+          !canReach(state.player, message)
         ) {
           this.send(ws, {
             type: "players.patch",
@@ -288,6 +308,7 @@ export class ShowcaseRoom extends DurableObject<Env> {
           seq: message.seq,
         });
         state.lastMoveAt = now;
+        state.moveCredit = Math.max(0, credit - distance);
         this.dirty.set(state.player.connectionId, { ...state.player });
         if (!this.flushTimer)
           this.flushTimer = setTimeout(() => {

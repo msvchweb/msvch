@@ -25,6 +25,7 @@ export function connectRoom(options: Options): RoomConnection {
     sequence = 0,
     generation = 0;
   let retry: ReturnType<typeof setTimeout> | undefined,
+    admissionTimer: ReturnType<typeof setTimeout> | undefined,
     heartbeat: ReturnType<typeof setInterval> | undefined,
     hiddenTimer: ReturnType<typeof setTimeout> | undefined;
   let lastPong = Date.now(),
@@ -36,6 +37,8 @@ export function connectRoom(options: Options): RoomConnection {
   const clear = () => {
     clearTimeout(retry);
     retry = undefined;
+    clearTimeout(admissionTimer);
+    admissionTimer = undefined;
     clearInterval(heartbeat);
     heartbeat = undefined;
   };
@@ -72,7 +75,9 @@ export function connectRoom(options: Options): RoomConnection {
       const socket = new WebSocket(url.href);
       ws = socket;
       sequence = 0;
+      admissionTimer = setTimeout(() => socket.close(4000, "Admission timed out"), 8000);
       socket.onopen = () => {
+        if (current !== generation) return;
         lastPong = Date.now();
         heartbeat = setInterval(() => {
           if (Date.now() - lastPong > 65000) {
@@ -98,6 +103,8 @@ export function connectRoom(options: Options): RoomConnection {
         try {
           const value = JSON.parse(event.data) as ServerMessage;
           if (value.type === "room.snapshot") {
+            clearTimeout(admissionTimer);
+            admissionTimer = undefined;
             if (value.protocolVersion !== 1) {
               terminal = true;
               status(
@@ -126,12 +133,13 @@ export function connectRoom(options: Options): RoomConnection {
         }
       };
       socket.onerror = () => {
-        connected = false;
+        if (current === generation) connected = false;
       };
       socket.onclose = (event) => {
         if (current !== generation) return;
-        clearInterval(heartbeat);
-        heartbeat = undefined;
+        generation++;
+        ws = null;
+        clear();
         connected = false;
         if (disposed || paused || terminal) return;
         if ([4001, 4003, 4005, 4006, 4008].includes(event.code)) {
