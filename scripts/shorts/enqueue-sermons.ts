@@ -11,7 +11,7 @@ export async function enqueueCandidates(
   videos: SourceVideo[],
   policy: SourcePolicy,
   existing: Set<string>,
-  create = createGeneration,
+  create: typeof createGeneration = (request) => createGeneration(request, undefined, "scheduled"),
   count: 5 | 10 = 5,
 ) {
   const result = {

@@ -14,7 +14,13 @@ export interface GenerationResult {
   attemptId: string;
   status: "pending";
 }
-type Dependencies = { db: RpcClient; token?: string; fetch: typeof fetch };
+type Dependencies = { db: RpcClient; token?: string; fetch: typeof fetch; churchPc?: boolean };
+async function routesToChurchPc(db: ReturnType<typeof shortsDb>, videoId: string, allowPilot = true) {
+  const { data, error } = await db.from("shorts_pc_device").select("routing,pilot_video_id").eq("id", true).single();
+  if (error?.code === "42P01" || error?.code === "PGRST205") return false;
+  if (error) throw new ShortsError("쇼츠 제작 경로를 확인하지 못했습니다.", 503);
+  return data.routing === "pc" || (allowPilot && data.routing === "pilot" && data.pilot_video_id === videoId);
+}
 export const GITHUB_REPO = "msvchweb/msvch";
 export function githubHeaders(token: string) {
   return {
@@ -71,21 +77,22 @@ async function dispatch(
 export async function createGeneration(
   request: unknown,
   dependencies?: Dependencies,
+  origin: "manual" | "scheduled" = "manual",
 ): Promise<GenerationResult> {
   const input = GenerationRequestSchema.parse(request);
-  const d = dependencies ?? {
-    db: shortsDb(),
-    token: process.env.GITHUB_PAT,
-    fetch,
-  };
-  const { data, error } = await d.db.rpc("shorts_create_generation", {
-    p_request: input,
-  });
+  const liveDb = dependencies ? null : shortsDb();
+  const churchPc = liveDb
+    ? await routesToChurchPc(liveDb, input.videoId, origin === "manual")
+    : dependencies?.churchPc === true;
+  const d = dependencies ?? { db: liveDb!, token: process.env.GITHUB_PAT, fetch };
+  const { data, error } = churchPc
+    ? await d.db.rpc("shorts_pc_enqueue", { p_request: input, p_job: null })
+    : await d.db.rpc("shorts_create_generation", { p_request: input });
   if (error)
     throw new ShortsError(
       "이미 작업이 있거나 제작 요청을 저장하지 못했습니다.",
     );
-  return dispatch(data as GenerationResult, input, d);
+  return churchPc ? data as GenerationResult : dispatch(data as GenerationResult, input, d);
 }
 export async function retryGeneration(
   jobId: string,
@@ -105,6 +112,12 @@ export async function retryGeneration(
     )
   ) {
     await assertLegacyRunnerIdle(process.env.GITHUB_PAT);
+  }
+  if (await routesToChurchPc(db, job.video_id)) {
+    const { data, error } = await db.rpc("shorts_pc_enqueue", { p_request: null, p_job: jobId });
+    if (error || !data)
+      throw new ShortsError("실행 중이거나 승인된 클립이 있는 작업은 다시 만들 수 없습니다.");
+    return data as GenerationResult;
   }
   const { data: attempt, error } = await db.rpc("shorts_create_attempt", {
     p_job: jobId,
@@ -164,7 +177,7 @@ export async function cancelQueuedGeneration(jobId: string) {
   const { data, error: cancelError } = await db.rpc("shorts_fail_attempt", {
     p_attempt: job.active_attempt_id,
     p_code: "operator_canceled_queued",
-    p_message: "관리자가 대기 요청을 취소했습니다.",
+    p_message: "관리자가 제작 요청을 취소했습니다.",
   });
   if (cancelError || data !== true)
     throw new ShortsError(

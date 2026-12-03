@@ -44,6 +44,7 @@ export function runTool(
           { windowsHide: true, stdio: "ignore" },
         );
         killer.on("error", () => child.kill("SIGKILL"));
+        killer.on("exit", (code) => { if (code !== 0) child.kill("SIGKILL"); });
       } else child.kill("SIGKILL");
     }
     const timer = setTimeout(() => stop("tool_timeout"), options.timeoutMs);

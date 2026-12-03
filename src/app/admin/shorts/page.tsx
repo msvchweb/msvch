@@ -8,6 +8,7 @@ import type { ShortsJobWithClips, JobStatus } from "@/types/shorts";
 
 import { ClipCard, type ShortsAction } from "./clip-card";
 import { SettingsPanel } from "./settings-panel";
+import { WorkerPanel } from "./worker-panel";
 const STATUS_LABELS: Record<JobStatus, { text: string; color: string }> = {
   pending: { text: "대기", color: "bg-gray-100 text-gray-600" },
   downloading: { text: "다운로드 중", color: "bg-blue-50 text-blue-600" },
@@ -156,6 +157,7 @@ export default function AdminShortsPage() {
       </div>
 
       <SettingsPanel />
+      <WorkerPanel />
       {showSermonPicker && (
         <div className="mb-8 rounded-xl border border-gray-200 bg-white p-4 sm:p-6">
           <div className="mb-4 flex items-center justify-between">
@@ -238,13 +240,19 @@ export default function AdminShortsPage() {
                   </p>
                   {attempt && (
                     <p className="text-xs text-gray-500">
-                      시도 {attempt.attempt_no} · {attempt.stage}
+                      시도 {attempt.attempt_no} · {attempt.stage === "uploading" ? "업로드 중" : attempt.stage}
+                      {attempt.execution_mode === "church_pc" && attempt.status === "queued"
+                        ? " · 교회 PC 연결 대기"
+                        : ""}
                       {attempt.transcription_source === "youtube_auto"
                         ? " · YouTube 자동자막 사용"
                         : ""}
                     </p>
                   )}
+                  {attempt?.error_code === "candidate_shortfall" &&
+                    <p className="mt-1 text-xs text-amber-700">{attempt.error_message}</p>}
                   {attempt?.status === "queued" &&
+                    attempt.execution_mode !== "church_pc" &&
                     job.checked_at &&
                     Date.parse(job.checked_at) -
                       Date.parse(attempt.created_at) >
@@ -265,7 +273,8 @@ export default function AdminShortsPage() {
                         {retrying === job.id ? "요청 중…" : "다시 제작"}
                       </button>
                     )}
-                  {attempt?.status === "queued" && (
+                  {(attempt?.status === "queued" ||
+                    (attempt?.execution_mode === "church_pc" && attempt.status === "running")) && (
                     <button
                       disabled={retrying !== null}
                       onClick={() => {
@@ -276,7 +285,7 @@ export default function AdminShortsPage() {
                       }}
                       className="mt-2 ml-2 rounded border px-3 py-1 text-xs"
                     >
-                      대기 요청 취소
+                      {attempt.status === "running" ? "제작 취소" : "대기 요청 취소"}
                     </button>
                   )}
                   {job.error && (
