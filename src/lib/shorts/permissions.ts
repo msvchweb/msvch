@@ -18,5 +18,5 @@ export async function requireShortsAdmin(request?: NextRequest) {
     .single();
   if (!hasShortsAccess(profile?.role))
     throw new AuthError("쇼츠 관리자 권한이 필요합니다.", 403);
-  return { supabase, userId: user.id };
+  return { supabase, userId: user.id, role: profile?.role };
 }

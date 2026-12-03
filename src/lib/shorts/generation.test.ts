@@ -10,7 +10,7 @@ function deps(token = "token") {
     db: {
       rpc: vi.fn().mockImplementation(async (name: string) => ({
         data:
-          name === "shorts_create_generation"
+          name === "shorts_create_generation" || name === "shorts_pc_enqueue"
             ? { jobId: "job", attemptId: "attempt", status: "pending" }
             : true,
         error: null,
@@ -28,6 +28,12 @@ it("rejects malformed input before creating or dispatching anything", async () =
   expect(hasShortsAccess("member")).toBe(false);
   expect(hasShortsAccess("staff")).toBe(true);
   expect(hasShortsAccess("admin")).toBe(true);
+});
+it("queues a church PC request without dispatching a GitHub workflow", async () => {
+  const d = { ...deps(), churchPc: true };
+  expect(await createGeneration(input, d)).toMatchObject({ attemptId: "attempt" });
+  expect(d.db.rpc).toHaveBeenCalledWith("shorts_pc_enqueue", { p_request: input, p_job: null });
+  expect(d.fetch).not.toHaveBeenCalled();
 });
 it("records missing configuration and definite dispatch failures on that attempt", async () => {
   for (const d of [deps(""), deps()]) {

@@ -42,6 +42,7 @@ export async function reconcileJobs(jobId?: string) {
     return r.json();
   }
   for (const a of (data ?? []) as ShortsAttempt[]) {
+    if (a.execution_mode === "church_pc") continue;
     let run: Run | undefined;
     if (a.github_run_id) {
       run = await get(

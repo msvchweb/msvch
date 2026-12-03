@@ -132,6 +132,7 @@ export interface ShortsAttempt {
   id: string;
   job_id: string;
   attempt_no: number;
+  execution_mode?: "github_actions" | "church_pc";
   status: "queued" | "running" | "succeeded" | "failed";
   stage: string;
   github_run_id: string | null;
