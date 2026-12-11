@@ -11,6 +11,7 @@ import {
   playInput,
   ranking,
   snapshot,
+  updatePresence,
   type Actor,
   type Room,
 } from "../src/state";
@@ -168,6 +169,113 @@ describe("game contract", () => {
 });
 
 describe("room lifecycle", () => {
+  function disconnect(room: Room, id: string, now: number) {
+    updatePresence(room, new Set(room.players.map((p) => p.id).filter((p) => p !== id)), now);
+  }
+
+  it("counts connected players, reserves a seat, and only lets the owner release it after grace", () => {
+    const room = prepare(2, [2, 2]);
+    disconnect(room, player(0).id, 0);
+    expect(snapshot(room, host, 0).teams[0].connected).toBe(1);
+    expect(snapshot(room, display, 0).offline).toBeUndefined();
+    expect(() => control(room, host, command(room, "start"), 1)).toThrow();
+    const remove = () => ({
+      ...command(room, "removeOffline"),
+      member: { team: 0, number: 1 },
+    });
+    expect(() => control(room, host, remove(), 9999)).toThrow();
+    advance(room, 10000);
+    expect(() => control(room, player(0, 1), remove(), 10000)).toThrow();
+    const stale = remove();
+    updatePresence(room, new Set(room.players.map((p) => p.id)), 10001);
+    expect(() => control(room, host, stale, 10001)).toThrow();
+    disconnect(room, player(0).id, 11000);
+    advance(room, 21000);
+    control(room, host, remove(), 21000);
+    expect(room.players).toHaveLength(3);
+    expect(room.representatives[0]).toBe(player(0, 1).id);
+  });
+
+  it("uses only the active roster and keeps its numbers stable on a late return", () => {
+    const room = prepare(1);
+    disconnect(room, player(0).id, 0);
+    start(room);
+    updatePresence(room, new Set(room.players.map((p) => p.id)), 3500);
+    expect(snapshot(room, player(0, 1), 3500).me?.number).toBe(1);
+    expect(snapshot(room, player(0), 3500).me?.board?.choices).toEqual([]);
+    expect(room.round?.seats[0]).toEqual([player(0, 1).id, player(0, 2).id]);
+  });
+
+  it.each([21, 23])("continues game %i after a voter leaves, without fabricating votes", (game) => {
+    const room = prepare(game, [2, 2]);
+    start(room);
+    const actor = player(0);
+    disconnect(room, player(0, 1).id, 3000);
+    expect(playInput(room, actor, inputFor(room, actor, 0), 3100)).toBe(true);
+    const vote = { ...inputFor(room, actor, 1), cover: 1 };
+    expect(playInput(room, actor, vote, 12999)).toBe(false);
+    expect(room.round?.plays[0].stage).toBe(0);
+    advance(room, 13000);
+    expect(snapshot(room, actor, 13000).me?.covers?.[0].seat).toBe(1);
+    expect(playInput(room, player(1), { ...vote, seq: 1 }, 13000)).toBe(false);
+    expect(playInput(room, actor, vote, 13000)).toBe(true);
+    expect(room.round?.plays[0].stage).toBe(1);
+    updatePresence(room, new Set(room.players.map((p) => p.id)), 13100);
+    expect(snapshot(room, actor, 13100).me?.covers).toBeUndefined();
+    expect(playInput(room, actor, { ...vote, step: 1, seq: 3 }, 13100)).toBe(false);
+    expect(playInput(room, player(0, 1), inputFor(room, player(0, 1), 2), 13100)).toBe(true);
+  });
+
+  it("hands off a turn only to the assigned teammate and never to a late arrival", () => {
+    const room = prepare(1);
+    start(room);
+    disconnect(room, player(0).id, 3000);
+    join(room, "late", 0);
+    advance(room, 13000);
+    const event = { ...inputFor(room, player(0, 1), 0), cover: 0 };
+    expect(playInput(room, player(0, 2), event, 13000)).toBe(false);
+    expect(playInput(room, { id: "late", role: "player" }, event, 13000)).toBe(false);
+    expect(playInput(room, player(0, 1), event, 13000)).toBe(true);
+    expect(room.round?.plays[0].stage).toBe(1);
+  });
+
+  it.each(games)("preserves the original seat's choices and scoring in $name", (game) => {
+    const room = prepare(game.id, [2, 2]);
+    start(room);
+    const original = structuredClone(room);
+    const missing = player(0);
+    const substitute = player(0, 1);
+    disconnect(room, missing.id, 3000);
+    const now = 13000;
+    advance(room, now);
+    advance(original, now);
+    const expected = snapshot(original, missing, now).me!.board!;
+    const actual = snapshot(room, substitute, now).me!.covers!;
+    expect(actual).toEqual([{ seat: 0, board: expected }]);
+    const action = expected.choices.findIndex((_, i) => !expected.disabled?.includes(i));
+    if (action < 0) return;
+    const event = inputFor(original, missing, action);
+    expect(playInput(original, missing, event, now)).toBe(true);
+    expect(playInput(room, substitute, { ...event, cover: 0 }, now)).toBe(true);
+    expect(room.round!.plays[0]).toEqual(original.round!.plays[0]);
+  });
+
+  it("uses a connected representative and restores their own progress after a short interruption", () => {
+    const room = prepare(8);
+    disconnect(room, player(0).id, 0);
+    start(room);
+    const actor = player(0, 1);
+    expect(playInput(room, actor, inputFor(room, actor, 0), 3100)).toBe(true);
+    updatePresence(room, new Set([player(0, 2).id]), 3200);
+    advance(room, 13199);
+    expect(snapshot(room, player(0, 2), 13199).me?.covers).toBeUndefined();
+    advance(room, 13200);
+    expect(snapshot(room, player(0, 2), 13200).me?.covers?.[0].seat).toBe(0);
+    updatePresence(room, new Set(room.players.map((p) => p.id)), 13201);
+    expect(snapshot(room, actor, 13201).me?.seq).toBe(1);
+    expect(snapshot(room, player(0, 2), 13201).me?.covers).toBeUndefined();
+  });
+
   it("uses competition ranking", () => {
     const r = prepare(1, [2, 2, 2]);
     start(r);

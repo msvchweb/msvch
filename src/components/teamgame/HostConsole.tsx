@@ -14,6 +14,7 @@ import {
   X,
 } from "lucide-react";
 import { games, modes, gameById } from "../../../shared/teamgame/catalog";
+import { reconnectGraceMs } from "../../../shared/teamgame/protocol";
 import {
   request,
   GameRequestError,
@@ -203,7 +204,7 @@ function ConsoleBody({
   const game = gameById(state?.round?.game ?? selected);
   const canStart =
     state?.phase === "briefing" &&
-    state.teams.every((team) => team.count >= game.min);
+    state.teams.every((team) => (team.connected ?? team.count) >= game.min);
   const connected = !busy && status === "live";
   if (code && (!state || terminal)) return <Message text={error} />;
   return (
@@ -303,6 +304,36 @@ function ConsoleBody({
                   <p role="alert" className="tg-error">
                     {error}
                   </p>
+                )}
+                {!!state.offline?.length && (
+                  <div className="tg-stack">
+                    <p className="tg-fine">
+                      {active
+                        ? `연결이 끊긴 지 ${reconnectGraceMs / 1000}초가 지나면 같은 팀원이 빈 역할을 대신할 수 있어요.`
+                        : "연결된 인원만 경기 시작 인원에 포함됩니다."}
+                    </p>
+                    {state.offline.map(({ team, number, removable }) => {
+                      const name = state.teams[team].name + " " + number + "번";
+                      return (
+                        <div className="tg-heading" key={team + "-" + number}>
+                          <span>{name} · {removable ? "연결 끊김" : "연결 대기"}</span>
+                          {removable && !active && (
+                            <button
+                              className="tg-text"
+                              disabled={!connected}
+                              aria-label={name + " 제외"}
+                              onClick={() => {
+                                if (confirm(name + "을 참가 명단에서 제외할까요?"))
+                                  void command("removeOffline", undefined, { team, number });
+                              }}
+                            >
+                              제외
+                            </button>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
                 )}
                 {state.phase === "lobby" && (
                   <p>게임을 골라 참가자에게 규칙을 보여 주세요.</p>

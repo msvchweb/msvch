@@ -1,6 +1,8 @@
 import { games, gameById } from "../../../shared/teamgame/catalog";
 import {
   maxPlayers,
+  reconnectGraceMs,
+  type Board,
   type Command,
   type Input,
   type Snapshot,
@@ -18,6 +20,7 @@ interface Player {
   id: string;
   team: number;
   seq: number;
+  offline?: { since: number; expired: boolean };
 }
 interface Match {
   id: string;
@@ -25,6 +28,8 @@ interface Match {
   startAt: number;
   endAt: number;
   seats: string[][];
+  // Includes the non-playing members of representative games. Never add late arrivals.
+  members?: string[][];
   plays: Play[];
 }
 export interface Room {
@@ -69,8 +74,47 @@ export function newRoom(
   };
 }
 
-function roster(room: Room, team: number) {
-  return room.players.filter((p) => p.team === team).map((p) => p.id);
+function roster(room: Room, team: number, onlineOnly = false) {
+  return room.players
+    .filter((p) => p.team === team && (!onlineOnly || !p.offline))
+    .map((p) => p.id);
+}
+
+export function updatePresence(room: Room, online: Set<string>, now: number) {
+  let changed = false;
+  for (const p of room.players) {
+    if (online.has(p.id)) {
+      if (!p.offline) continue;
+      delete p.offline;
+    } else {
+      if (p.offline) continue;
+      p.offline = { since: now, expired: false };
+    }
+    changed = true;
+  }
+  if (changed) room.revision++;
+}
+
+function representativeFor(room: Room, team: number) {
+  const online = roster(room, team, true);
+  const current = room.representatives[team];
+  return online.includes(current) ? current : online[0];
+}
+
+// Keep the original seat, choices and score. Both the board and the input
+// validator use this mapping, so a reconnect immediately revokes a substitute.
+function coveredSeats(room: Room, match: Match, player: Player): number[] {
+  const { team, id } = player;
+  const seats = match.seats[team];
+  const members = match.members?.[team] ?? seats;
+  const players = new Map(room.players.map((p) => [p.id, p]));
+  const online = members.filter((key) => !players.get(key)?.offline);
+  const index = online.indexOf(id);
+  if (index < 0) return [];
+  const missing = seats.flatMap((key, seat) =>
+    players.get(key)?.offline?.expired ? [seat] : [],
+  );
+  return missing.filter((_, i) => i % online.length === index);
 }
 
 export function join(room: Room, id: string, team: number) {
@@ -120,6 +164,12 @@ export function ranking(match: Match): Result[] {
 }
 
 export function advance(room: Room, now: number) {
+  for (const { offline } of room.players) {
+    if (offline && !offline.expired && now >= offline.since + reconnectGraceMs) {
+      offline.expired = true;
+      room.revision++;
+    }
+  }
   const match = room.round;
   if (!match) return;
   if (room.phase === "countdown" && now >= match.startAt) {
@@ -188,6 +238,7 @@ export function control(
     case "represent":
       if (
         !player ||
+        player.offline ||
         room.phase !== "briefing" ||
         !round ||
         gameById(round.game).mode !== "대표"
@@ -195,20 +246,34 @@ export function control(
         throw new GameError(409, "대표 선정 시간이 아닙니다.");
       room.representatives[player.team] = player.id;
       break;
+    case "removeOffline": {
+      const target = command.member;
+      if (active || !target)
+        throw new GameError(409, "경기 사이에만 참가자를 제외할 수 있습니다.");
+      const id = roster(room, target.team)[target.number - 1];
+      const member = room.players.find((p) => p.id === id);
+      if (!member?.offline?.expired)
+        throw new GameError(409, "재접속 대기 중이거나 이미 연결된 참가자입니다.");
+      room.players = room.players.filter((p) => p.id !== id);
+      if (room.representatives[target.team] === id)
+        room.representatives[target.team] = representativeFor(room, target.team) ?? "";
+      break;
+    }
     case "start": {
       if (!round || room.phase !== "briefing")
         throw new GameError(409, "게임을 먼저 선택해 주세요.");
       const game = gameById(round.game);
-      const teams = room.teams.map((_, i) => roster(room, i));
+      const teams = room.teams.map((_, i) => roster(room, i, true));
       if (teams.some((team) => team.length < game.min))
         throw new GameError(
           409,
           "각 팀에 최소 " + game.min + "명이 필요합니다.",
         );
       const seed = crypto.getRandomValues(new Uint32Array(1))[0];
+      round.members = teams;
       round.seats =
         game.mode === "대표"
-          ? teams.map((team, i) => [room.representatives[i] || team[0]])
+          ? teams.map((_, i) => [representativeFor(room, i)])
           : teams;
       round.plays = round.seats.map((t) => fresh(t.length, seed));
       room.players.forEach((p) => {
@@ -246,8 +311,10 @@ export function playInput(room: Room, actor: Actor, event: Input, now: number) {
   )
     return false;
   const p = room.players.find((member) => member.id === actor.id);
-  if (!p || event.seq !== p.seq + 1) return false;
-  const seat = match.seats[p.team].indexOf(p.id);
+  if (!p || p.offline || event.seq !== p.seq + 1) return false;
+  if (event.cover !== undefined && !coveredSeats(room, match, p).includes(event.cover))
+    return false;
+  const seat = event.cover ?? match.seats[p.team].indexOf(p.id);
   const play = match.plays[p.team];
   if (seat < 0 || play.done) return false;
   const rule = rules[match.game];
@@ -275,6 +342,7 @@ export function snapshot(room: Room, actor: Actor, now: number): Snapshot {
     return {
       name,
       count: roster(room, i).length,
+      connected: roster(room, i, true).length,
       total,
       score: play?.score ?? 0,
       label: round && play ? label(round.game, play) : "",
@@ -294,39 +362,62 @@ export function snapshot(room: Room, actor: Actor, now: number): Snapshot {
       endAt: round.endAt,
     },
   };
+  if (actor.role === "host" && actor.id === room.owner) {
+    result.offline = room.players.flatMap((p) =>
+      p.offline ? [{
+        team: p.team,
+        number: roster(room, p.team).indexOf(p.id) + 1,
+        removable: p.offline.expired,
+      }] : [],
+    );
+  }
   const p = room.players.find(
     (player) => actor.role === "player" && player.id === actor.id,
   );
   if (p) {
-    const representative = room.representatives[p.team] === p.id;
+    const active = phase === "playing" || phase === "countdown";
+    const members = active && round?.members?.[p.team];
+    const number = (members || roster(room, p.team)).indexOf(p.id) + 1;
+    const representative = active && round && gameById(round.game).mode === "대표"
+      ? round.seats[p.team][0] === p.id
+      : representativeFor(room, p.team) === p.id;
     result.me = {
       team: p.team,
-      number: roster(room, p.team).indexOf(p.id) + 1,
+      number: number || roster(room, p.team).indexOf(p.id) + 1,
       representative,
       seq: p.seq,
     };
     if (round && phase === "playing") {
       const seat = round.seats[p.team].indexOf(p.id);
       const play = round.plays[p.team];
+      const boardFor = (index: number): Board => {
+        const board = rules[round.game].board(play, index);
+        return {
+          ...board,
+          step: board.step ?? play.stage,
+          hint: [play.note, board.hint].filter(Boolean).join(" · "),
+        };
+      };
+      if (!play.done && !p.offline) {
+        const covers = coveredSeats(room, round, p);
+        if (covers.length)
+          result.me.covers = covers.map((seat) => ({ seat, board: boardFor(seat) }));
+      }
       if (seat < 0)
         result.me.board = wait(
-          round.seats[p.team].length === 1
+          result.me.covers?.length
+            ? "대표 선수를 대신해 주세요"
+            : gameById(round.game).mode === "대표" && (!members || members.includes(p.id))
             ? "대표 선수를 응원해 주세요"
             : "다음 경기부터 함께해요",
+          result.me.covers?.length ? "" : undefined,
         );
       else if (play.done)
         result.me.board = wait(
           "우리 팀 완료!",
           "다른 팀의 경기를 기다리고 있어요.",
         );
-      else {
-        const board = rules[round.game].board(play, seat);
-        result.me.board = {
-          ...board,
-          step: board.step ?? play.stage,
-          hint: [play.note, board.hint].filter(Boolean).join(" · "),
-        };
-      }
+      else result.me.board = boardFor(seat);
     }
   }
   return result;

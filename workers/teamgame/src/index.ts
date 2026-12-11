@@ -1,5 +1,10 @@
 import { DurableObject } from "cloudflare:workers";
-import { codePattern, input } from "../../../shared/teamgame/protocol";
+import {
+  codePattern,
+  heartbeatMs,
+  input,
+  reconnectGraceMs,
+} from "../../../shared/teamgame/protocol";
 import { envelope, mac, type Envelope } from "../../../shared/teamgame/service";
 import {
   advance,
@@ -9,6 +14,7 @@ import {
   newRoom,
   playInput,
   snapshot,
+  updatePresence,
   type Actor,
   type Room,
 } from "./state";
@@ -46,6 +52,14 @@ export default worker;
 interface Ticket extends Actor {
   expires: number;
 }
+const ticketLifetime = 30_000;
+// The public projection screens share a bucket. Each player and the owner
+// have independent budgets, even when everyone is on the same Wi-Fi.
+const ticketLimits = {
+  display: { pending: 18, issued: 24 },
+  host: { pending: 6, issued: 12 },
+  player: { pending: 3, issued: 8 },
+};
 export class TeamRoom extends DurableObject<Env> {
   private room?: Room;
   private tick?: ReturnType<typeof setTimeout>;
@@ -53,7 +67,9 @@ export class TeamRoom extends DurableObject<Env> {
   private dirty = false;
   private lastBroadcast = 0;
   private expires = 0;
+  private checkAt = Infinity;
   private tickets = new Map<string, Ticket>();
+  private issued = new Map<string, number[]>();
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
     ctx.blockConcurrencyWhile(async () => {
@@ -65,6 +81,10 @@ export class TeamRoom extends DurableObject<Env> {
         this.expires = saved.expires;
         this.tickets =
           (await ctx.storage.get<Map<string, Ticket>>("tickets")) ?? new Map();
+        this.issued =
+          (await ctx.storage.get<Map<string, number[]>>("issued")) ?? new Map();
+        if (Date.now() < this.expires && !this.sync(Date.now(), true))
+          this.schedule();
       }
     });
     ctx.setWebSocketAutoResponse(
@@ -80,7 +100,7 @@ export class TeamRoom extends DurableObject<Env> {
   }
 
   private send(socket: WebSocket, rejectedSeq?: number) {
-    if (!this.room) return;
+    if (!this.room || socket.readyState !== 1) return;
     const actor = socket.deserializeAttachment() as Actor;
     try {
       const state = snapshot(this.room, actor, Date.now());
@@ -100,19 +120,49 @@ export class TeamRoom extends DurableObject<Env> {
     for (const socket of this.ctx.getWebSockets()) this.send(socket);
   }
 
+  private refreshPresence(now: number) {
+    const room = this.room;
+    if (!room) return;
+    const online = new Set<string>();
+    this.checkAt = Infinity;
+    for (const ws of this.ctx.getWebSockets()) {
+      if (ws.readyState !== 1) continue;
+      const actor = ws.deserializeAttachment() as Ticket & { connectedAt?: number };
+      if (actor.role !== "player") continue;
+      const lastPing = this.ctx.getWebSocketAutoResponseTimestamp(ws)?.getTime();
+      const due = (lastPing ?? actor.connectedAt ?? actor.expires) + heartbeatMs * 3;
+      if (now >= due) {
+        ws.close(4000, "Heartbeat timeout");
+        continue;
+      }
+      online.add(actor.id);
+      this.checkAt = Math.min(this.checkAt, due);
+    }
+    updatePresence(room, online, now);
+  }
+
   private schedule() {
     if (!this.room) return;
     const { round, phase } = this.room;
     let at = this.expires;
     if (round && phase === "countdown") at = round.startAt;
     if (round && phase === "playing") at = round.endAt;
+    if (phase !== "closed") {
+      at = Math.min(at, this.checkAt);
+      for (const { offline } of this.room.players) {
+        if (offline && !offline.expired)
+          at = Math.min(at, offline.since + reconnectGraceMs);
+      }
+    }
     void this.ctx.storage.setAlarm(Math.min(at, this.expires));
     // Keep the active match responsive even if a puzzle gets no more inputs.
     // The persistent alarm still handles eviction or a runtime restart.
     if (this.deadline !== undefined) clearTimeout(this.deadline);
-    if (round && (phase === "countdown" || phase === "playing")) {
+    if (at < this.expires) {
       this.deadline = setTimeout(
-        () => this.sync(),
+        () => {
+          if (!this.sync()) this.schedule();
+        },
         Math.max(0, at - Date.now()),
       );
     }
@@ -129,13 +179,14 @@ export class TeamRoom extends DurableObject<Env> {
         this.tick = undefined;
         const room = this.room;
         if (!room || room.phase !== "playing") return;
+        const revision = room.revision;
         advance(room, Date.now());
         room.serial++;
+        // Every serial visible to clients must also survive a restart.
+        this.save();
         this.broadcast();
-        if (room.phase !== "playing") {
-          this.save();
-          this.schedule();
-        } else this.scheduleTick();
+        if (room.revision !== revision) this.schedule();
+        else this.scheduleTick();
       },
       Math.max(10, 250 - (Date.now() - this.lastBroadcast)),
     );
@@ -147,14 +198,11 @@ export class TeamRoom extends DurableObject<Env> {
       for (const ws of this.ctx.getWebSockets()) ws.close(4001, "Expired");
       this.room = undefined;
       this.tickets.clear();
-      await this.ctx.storage.delete(["current", "tickets"]);
+      this.issued.clear();
+      await this.ctx.storage.delete(["current", "tickets", "issued"]);
       return;
     }
-    advance(this.room, Date.now());
-    this.room.serial++;
-    this.save();
-    this.broadcast();
-    this.schedule();
+    if (!this.sync(Date.now(), true)) this.schedule();
   }
 
   private openSocket(request: Request) {
@@ -168,15 +216,16 @@ export class TeamRoom extends DurableObject<Env> {
       return fail(401, "입장권이 만료되었습니다.");
     this.tickets.delete(ticket);
     void this.ctx.storage.put("tickets", this.tickets);
+    if (actor.role === "player" && !this.room.players.some((p) => p.id === actor.id))
+      return fail(401, "참가할 팀을 다시 선택해 주세요.");
     const [client, server] = Object.values(new WebSocketPair());
     if (actor.role === "player") {
       for (const old of this.ctx.getWebSockets(actor.id))
         old.close(4002, "Replaced");
     }
     this.ctx.acceptWebSocket(server, [actor.id || "display"]);
-    server.serializeAttachment(actor);
-    this.sync();
-    this.send(server);
+    server.serializeAttachment({ ...actor, connectedAt: Date.now() });
+    if (!this.sync(Date.now(), actor.role === "player")) this.send(server);
     this.scheduleTick();
     return new Response(null, {
       status: 101,
@@ -185,17 +234,19 @@ export class TeamRoom extends DurableObject<Env> {
     });
   }
 
-  private sync(now = Date.now()) {
+  // Return true when the new state was already broadcast and timers rearmed.
+  private sync(now = Date.now(), checkPresence = false): boolean {
     const room = this.room;
-    if (!room) return;
+    if (!room) return false;
     const previous = room.revision;
+    if (checkPresence || now >= this.checkAt) this.refreshPresence(now);
     advance(room, now);
-    if (previous !== room.revision) {
-      room.serial++;
-      this.save();
-      this.broadcast();
-      this.schedule();
-    }
+    if (previous === room.revision) return false;
+    room.serial++;
+    this.save();
+    this.broadcast();
+    this.schedule();
+    return true;
   }
 
   async fetch(request: Request) {
@@ -265,6 +316,7 @@ export class TeamRoom extends DurableObject<Env> {
     if (op.kind === "join") {
       if (actor.role !== "player") return fail(403, "참가자 전용입니다.");
       join(room, actor.id, op.team);
+      this.refreshPresence(now);
     } else if (op.kind === "command") {
       control(room, actor, op, now);
     } else if (op.kind === "ticket") {
@@ -273,13 +325,23 @@ export class TeamRoom extends DurableObject<Env> {
         !room.players.some((p) => p.id === actor.id)
       )
         return fail(401, "참가할 팀을 선택해 주세요.");
-      const ticket = crypto.randomUUID();
-      for (const [key, pass] of this.tickets)
+      const limits = ticketLimits[actor.role];
+      const bucket = actor.role + ":" + actor.id;
+      let pending = 0;
+      for (const [key, pass] of this.tickets) {
         if (pass.expires <= now) this.tickets.delete(key);
-      if (this.tickets.size >= 150)
+        else if (pass.role === actor.role && pass.id === actor.id) pending++;
+      }
+      for (const [key, times] of this.issued) {
+        if (times[times.length - 1] <= now - ticketLifetime) this.issued.delete(key);
+      }
+      const recent = (this.issued.get(bucket) ?? []).filter((t) => t > now - ticketLifetime);
+      if (pending >= limits.pending || recent.length >= limits.issued)
         return fail(429, "잠시 후 다시 접속해 주세요.");
-      this.tickets.set(ticket, { ...actor, expires: now + 30000 });
-      void this.ctx.storage.put("tickets", this.tickets);
+      const ticket = crypto.randomUUID();
+      this.issued.set(bucket, [...recent, now]);
+      this.tickets.set(ticket, { ...actor, expires: now + ticketLifetime });
+      void this.ctx.storage.put({ tickets: this.tickets, issued: this.issued });
       return Response.json({ ticket });
     } else {
       if (
@@ -291,6 +353,7 @@ export class TeamRoom extends DurableObject<Env> {
           teams: room.teams.map((name, index) => ({
             name,
             count: room.players.filter((p) => p.team === index).length,
+            connected: room.players.filter((p) => p.team === index && !p.offline).length,
           })),
         });
       }
@@ -333,5 +396,10 @@ export class TeamRoom extends DurableObject<Env> {
   }
   webSocketClose(ws: WebSocket) {
     ws.close(1000);
+    this.sync(Date.now(), true);
+  }
+  webSocketError(ws: WebSocket) {
+    ws.close(4000, "Disconnected");
+    this.sync(Date.now(), true);
   }
 }

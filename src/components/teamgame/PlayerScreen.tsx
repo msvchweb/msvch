@@ -150,7 +150,7 @@ export function PlayerScreen({ code }: { code: string }) {
               <button
                 className="tg-btn tg-team"
                 key={i}
-                disabled={busy}
+                disabled={busy || (!!state && status !== "live")}
                 onClick={async () => {
                   await join(i);
                   setChanging(false);
@@ -158,7 +158,7 @@ export function PlayerScreen({ code }: { code: string }) {
               >
                 <Dot i={i} />
                 <strong>{t.name}</strong>
-                <span>{t.count}명</span>
+                <span>{t.connected ?? t.count}명</span>
                 {player?.team === i ? <Check /> : <ArrowRight />}
               </button>
             ))}
@@ -182,6 +182,7 @@ export function PlayerScreen({ code }: { code: string }) {
                   current.phase !== "closed" && (
                     <button
                       className="tg-text"
+                      disabled={status !== "live"}
                       onClick={() => setChanging(true)}
                     >
                       <Repeat2 />팀 변경
@@ -237,11 +238,22 @@ export function PlayerScreen({ code }: { code: string }) {
                   <Controls
                     board={player.board}
                     choose={choose}
-                    pending={lastAction}
-                    live={status === "live"}
+                    pending={lastAction?.cover === undefined ? lastAction?.action ?? null : null}
+                    live={status === "live" && !lastAction}
                   />
                 </div>
               )}
+              {current.phase === "playing" && player.covers?.map(({ seat, board }) => (
+                <div className="tg-sheet tg-play" key={seat}>
+                  <h3>{game?.mode === "대표" ? "대표" : seat + 1 + "번"} 대신 진행</h3>
+                  <Controls
+                    board={board}
+                    choose={(action) => choose(action, seat)}
+                    pending={lastAction?.cover === seat ? lastAction.action : null}
+                    live={status === "live" && !lastAction}
+                  />
+                </div>
+              ))}
               {(current.phase === "results" || current.phase === "closed") && (
                 <div className="tg-sheet">
                   <Scoreboard state={state} />

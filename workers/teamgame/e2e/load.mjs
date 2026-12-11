@@ -78,10 +78,15 @@ async function run() {
         ["teamgame", ticket],
         { origin: "http://localhost:3100" },
       ));
+      const heartbeat = setInterval(() => {
+        if (ws.readyState === WebSocket.OPEN) ws.send("ping");
+      }, 5000);
       ws.on("close", () => {
+        clearInterval(heartbeat);
         if (!done) issues++;
       });
       ws.on("message", (data) => {
+        if (data.toString() === "pong") return;
         const s = (states[i] = JSON.parse(data.toString()));
         if (i === 1) {
           screens++;

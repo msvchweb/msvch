@@ -250,7 +250,7 @@ export function Scoreboard({ state }: { state: Snapshot }) {
               ? "이번 경기 / 누적"
               : total
                 ? "총점"
-                : teams.reduce((n, t) => n + t.count, 0) + "명 참가"}
+                : teams.reduce((n, t) => n + (t.connected ?? t.count), 0) + "명 참가"}
         </span>
       </div>
       {teams.map((t) => {
@@ -288,7 +288,7 @@ export function Scoreboard({ state }: { state: Snapshot }) {
               ) : total ? (
                 ""
               ) : (
-                t.count + "명"
+                (t.connected ?? t.count) + "명"
               )}
             </span>
             {(total || result) && <b>{t.total}점</b>}

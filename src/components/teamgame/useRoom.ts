@@ -6,6 +6,7 @@ import {
   connect,
   errorMessage,
   GameRequestError,
+  isStale,
   request,
   sendCommand,
 } from "@/lib/teamgame/connection";
@@ -13,12 +14,13 @@ import {
   codePattern,
   type Role,
   type Command,
+  type Input,
   type Snapshot,
 } from "../../../shared/teamgame/protocol";
 
 type Status = Parameters<Parameters<typeof connect>[3]>[0];
 type Entry = Pick<Snapshot, "phase"> & {
-  teams: { name: string; count: number }[];
+  teams: { name: string; count: number; connected?: number }[];
 };
 export function useRoom(code: string, role: Role) {
   const router = useRouter();
@@ -27,17 +29,20 @@ export function useRoom(code: string, role: Role) {
   const [status, setStatus] = useState<Status>("connecting");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const [lastAction, setLastAction] = useState<number | null>(null);
+  const [lastAction, setLastAction] = useState<Pick<Input, "action" | "cover"> | null>(null);
   const channel = useRef<ReturnType<typeof connect> | null>(null);
+  const latest = useRef<Snapshot | null>(null);
   const received = useRef(0);
   const [clock, setClock] = useState(0);
   const isLive = !!state;
   const running = state?.phase === "playing" || state?.phase === "countdown";
-  const apply = useCallback((s: Snapshot) => {
+  const apply = useCallback((s: Snapshot, initial = false, pending?: Input | null) => {
+    if (latest.current && isStale(latest.current, s, initial)) return;
+    latest.current = s;
     received.current = Date.now() - s.serverNow;
     setClock(s.serverNow);
-    setState((prev) => (prev && prev.serial > s.serial ? prev : s));
-    setLastAction(null);
+    setState(s);
+    if (pending !== undefined) setLastAction(pending);
   }, []);
   useEffect(() => {
     if (!code || isLive) return;
@@ -103,18 +108,19 @@ export function useRoom(code: string, role: Role) {
   function join(team: number) {
     return act(() => request<Snapshot>("/" + code + "/join", { team }));
   }
-  function command(type: Command["type"], game?: number) {
+  function command(type: Command["type"], game?: number, member?: Command["member"]) {
     if (!state) return;
     const cmd = {
       requestId: crypto.randomUUID(),
       type,
       game,
+      member,
       expectedRevision: state.revision,
     };
     return act(() => sendCommand(code, role, cmd));
   }
-  function choose(value: number) {
-    if (channel.current?.choose(value)) setLastAction(value);
+  function choose(action: number, cover?: number) {
+    if (channel.current?.choose(action, cover)) setLastAction({ action, cover });
   }
   const terminal =
     status === "replaced"

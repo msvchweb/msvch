@@ -1,9 +1,11 @@
 import type {
+  Board,
   Command,
   Input,
   Role,
   Snapshot,
 } from "../../../shared/teamgame/protocol";
+import { heartbeatMs } from "../../../shared/teamgame/protocol";
 
 export class GameRequestError extends Error {
   constructor(
@@ -41,13 +43,27 @@ export function sendCommand(code: string, role: Role, command: Command) {
 
 type ConnectionStatus =
   "connecting" | "live" | "retry" | "replaced" | "expired";
+
+export function isStale(prev: Snapshot, next: Snapshot, initial = false) {
+  if (prev.revision !== next.revision) return next.revision < prev.revision;
+  if (initial || next.serial === prev.serial) return next.serverNow < prev.serverNow;
+  return next.serial < prev.serial;
+}
+
+function boardFor(s: Snapshot, cover?: number): Board | undefined {
+  return cover === undefined
+    ? s.me?.board
+    : s.me?.covers?.find((c) => c.seat === cover)?.board;
+}
+
 export function connect(
   code: string,
   role: Role,
-  onChange: (s: Snapshot) => void,
+  onChange: (s: Snapshot, initial: boolean, pending: Input | null) => void,
   onStatus: (state: ConnectionStatus) => void,
 ) {
   let socket: WebSocket | null = null;
+  let ready = false;
   let disposed = false,
     terminal = false,
     generation = 0,
@@ -58,6 +74,7 @@ export function connect(
   let retry: ReturnType<typeof setTimeout> | undefined;
   let heartbeat: ReturnType<typeof setInterval> | undefined;
   function clean() {
+    ready = false;
     generation++;
     clearTimeout(retry);
     clearInterval(heartbeat);
@@ -76,6 +93,7 @@ export function connect(
   async function open() {
     if (disposed || terminal) return;
     clean();
+    onStatus(latest || attempts ? "retry" : "connecting");
     const current = generation;
     try {
       const pass = await request<{ ticket: string; url: string }>(
@@ -86,19 +104,20 @@ export function connect(
       const ws = (socket = new WebSocket(pass.url, ["teamgame", pass.ticket]));
       lastSeen = Date.now();
       heartbeat = setInterval(() => {
-        if (ws.readyState !== WebSocket.OPEN || Date.now() - lastSeen > 30000)
+        if (ws.readyState !== WebSocket.OPEN || Date.now() - lastSeen > heartbeatMs * 3)
           reconnect();
         else ws.send("ping");
-      }, 10000);
+      }, heartbeatMs);
       let initial = true;
       ws.onmessage = (event) => {
         if (current !== generation) return;
         lastSeen = Date.now();
         if (event.data === "pong") return;
         const s = JSON.parse(event.data) as Snapshot & { rejectedSeq?: number };
-        if (latest && s.serial < latest.serial && !initial) return;
+        if (latest && isStale(latest, s, initial)) return;
         latest = s;
         attempts = 0;
+        ready = true;
         onStatus("live");
         if (pending) {
           if (
@@ -107,13 +126,13 @@ export function connect(
             s.phase !== "playing" ||
             !s.me ||
             s.me.seq >= pending.seq ||
-            s.me.board?.step !== pending.step
+            boardFor(s, pending.cover)?.step !== pending.step
           )
             pending = null;
           else if (initial) ws.send(JSON.stringify(pending));
         }
+        onChange(s, initial, pending);
         initial = false;
-        onChange(s);
       };
       ws.onclose = (e) => {
         if (current !== generation) return;
@@ -138,9 +157,13 @@ export function connect(
   document.addEventListener("visibilitychange", resume);
   void open();
   return {
-    choose(action: number) {
+    choose(action: number, cover?: number) {
+      const board = latest && boardFor(latest, cover);
       if (
-        !latest?.me?.board ||
+        !ready ||
+        !latest?.me ||
+        !board?.choices[action] ||
+        board.disabled?.includes(action) ||
         !latest.round ||
         latest.phase !== "playing" ||
         pending ||
@@ -150,7 +173,8 @@ export function connect(
       pending = {
         type: "input",
         roundId: latest.round.id,
-        step: latest.me.board.step ?? 0,
+        step: board.step ?? 0,
+        cover,
         action,
         seq: latest.me.seq + 1,
       };

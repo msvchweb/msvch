@@ -34,6 +34,57 @@ async function create() {
   expect((await call(path, op)).status).toBe(200);
   return { path, op };
 }
+async function connectPlayer(path: string, actor: Envelope["actor"]) {
+  const { ticket } = await (
+    await call(path, { kind: "ticket" }, actor)
+  ).json<{ ticket: string }>();
+  const response = await SELF.fetch("https://worker.test" + path, {
+    headers: {
+      Upgrade: "websocket",
+      Origin: "http://localhost:3100",
+      "Sec-WebSocket-Protocol": "teamgame, " + ticket,
+    },
+  });
+  expect(response.status).toBe(101);
+  const socket = response.webSocket!;
+  socket.accept();
+  return socket;
+}
+
+it("isolates the display, host and individual player ticket budgets", async () => {
+  const { path } = await create();
+  const first = { id: "first", role: "player" as const };
+  const second = { id: "second", role: "player" as const };
+  for (const actor of [first, second])
+    await call(path, { kind: "join", team: 0 }, actor);
+  const issue = async (actor: Envelope["actor"]) =>
+    (await call(path, { kind: "ticket" }, actor)).status;
+  for (let i = 0; i < 18; i++) expect(await issue(display)).toBe(200);
+  expect(await issue(display)).toBe(429);
+  for (let i = 0; i < 3; i++) expect(await issue(first)).toBe(200);
+  expect(await issue(first)).toBe(429);
+  expect(await issue(second)).toBe(200);
+  expect(await issue(host)).toBe(200);
+});
+
+it("counts a replaced socket once and limits requests even after tickets are used", async () => {
+  const { path } = await create();
+  const actor = { id: "phone", role: "player" as const };
+  const status = async () => (await call(path, { kind: "status" })).json<Snapshot>();
+  await call(path, { kind: "join", team: 1 }, actor);
+  expect((await status()).teams[1].connected).toBe(0);
+  const sockets: WebSocket[] = [];
+  for (let i = 0; i < 8; i++) sockets.push(await connectPlayer(path, actor));
+  expect((await status()).teams[1].connected).toBe(1);
+  expect((await call(path, { kind: "ticket" }, actor)).status).toBe(429);
+  expect((await call(path, { kind: "ticket" }, host)).status).toBe(200);
+  sockets.at(-1)!.close(1000);
+  for (let i = 0; i < 10; i++) {
+    if ((await status()).teams[1].connected === 0) break;
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+  expect((await status()).teams[1].connected).toBe(0);
+});
 it("rejects unsigned and expired requests", async () => {
   const path = roomPath();
   expect(
