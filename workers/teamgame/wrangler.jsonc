@@ -1,0 +1,8 @@
+{
+  "name": "msvch-teamgame",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-11-12",
+  "durable_objects": { "bindings": [{ "name": "ROOMS", "class_name": "TeamRoom" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["TeamRoom"] }],
+  "observability": { "enabled": false }
+}
