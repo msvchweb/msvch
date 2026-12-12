@@ -226,7 +226,8 @@ textarea { resize: vertical; font-size: 14px; line-height: 1.65; background: var
 @media (max-width: 740px) {
   body { width: min(540px, 100% - 26px); padding-top: 10px; }
   .topbar { padding: 9px 10px; gap: 6px; }
-  .brand { font-size: 18px; gap: 7px; }
+  .brand { font-size: clamp(14px, 4vw, 18px); gap: 7px; line-height: 1.3; word-break: keep-all; text-wrap: balance; }
+  .topbar .actions { flex-shrink: 0; white-space: nowrap; }
   .brand i { width: 30px; height: 27px; border-radius: 7px; }
   .brand i::after { border-width: 6px 0 6px 10px; }
   .actions { gap: 8px; }
