@@ -88,9 +88,10 @@ const nextConfig: NextConfig = {
    * 원인을 찾기 어려운 실패가 나느니 404 로 눈에 띄게 실패하는 편이 낫다.
    */
   async rewrites() {
+    const routes = [{ source: "/astra", destination: "/astra/index.html" }];
     const origin = process.env.R2_PUBLIC_ORIGIN?.replace(/\/$/, "");
-    if (!origin) return [];
-    return [{ source: "/cdn/:path*", destination: `${origin}/:path*` }];
+    if (origin) routes.push({ source: "/cdn/:path*", destination: `${origin}/:path*` });
+    return routes;
   },
   async headers() {
     return [
@@ -142,6 +143,23 @@ const nextConfig: NextConfig = {
               "frame-src https://www.youtube.com https://www.youtube-nocookie.com https://www.google.com",
               `connect-src 'self' ${r2ApiOrigin} ${showcaseSocketOrigin} ${gameSocketOrigin} https://*.supabase.co https://generativelanguage.googleapis.com https://accounts.google.com https://kauth.kakao.com https://kapi.kakao.com`,
               "font-src 'self'",
+            ].join("; "),
+          },
+        ],
+      },
+      {
+        source: "/astra/:file(index\\.html)?",
+        headers: [
+          {
+            key: "Content-Security-Policy",
+            value: [
+              "default-src 'none'",
+              "script-src 'self'",
+              "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+              "font-src https://fonts.gstatic.com",
+              "img-src 'self' data: blob:",
+              "connect-src https://fonts.googleapis.com https://fonts.gstatic.com",
+              "frame-ancestors 'none'",
             ].join("; "),
           },
         ],

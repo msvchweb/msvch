@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#ffe6f2">
+  <title>모션 효과 사전 · 모션 랩</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@700;900&amp;family=Noto+Sans+KR:wght@400;700;900&amp;display=swap">
+  <link rel="stylesheet" href="/astra/astra.css">
+  <script type="module" src="/astra/app.js"></script>
+</head>
+<body>
+  <a class="skip" href="#library">효과 찾기로 건너뛰기</a>
+  <header class="topbar panel">
+    <a class="brand" href="#top"><i aria-hidden="true"></i>모션 랩</a>
+    <div class="actions">
+      <button id="settings-open" class="button" type="button"><span aria-hidden="true">⚙</span> 공통 설정</button>
+      <button id="queue-open" class="button yellow" type="button">내 장면 <span id="queue-count">0</span></button>
+    </div>
+  </header>
+  <p id="storage-notice" class="notice" role="status" hidden>브라우저 저장을 사용할 수 없어 현재 탭에서만 작업이 유지돼요.</p>
+
+  <main>
+    <section class="hero panel" aria-labelledby="hero-title">
+      <div class="intro">
+        <h1 id="hero-title">모션 효과 사전</h1>
+        <p>움직임을 보고 원하는 효과를 골라 보세요.<br>원문을 복사하거나 내 문구로 편집할 수 있어요.</p>
+        <div class="actions">
+          <button class="button pink" id="hero-edit" type="button"><span aria-hidden="true">▶</span> 선 그래프 실습하기</button>
+          <a class="guide-link" href="#guide">실습 가이드</a>
+        </div>
+      </div>
+      <div class="demo">
+        <canvas id="hero-canvas" width="800" height="270" role="img" aria-label="월별 신청 건수 선 그래프 미리보기"></canvas>
+        <div class="demo-controls">
+          <button type="button" id="hero-play" aria-label="예제 일시정지"><span aria-hidden="true">Ⅱ</span></button>
+          <input aria-label="미리보기 재생 위치" type="range" id="hero-scrub" min="0" max="1000" value="0">
+          <span id="hero-time">0:00 / 0:06</span>
+        </div>
+      </div>
+    </section>
+
+    <section id="library" aria-label="효과 찾기">
+      <div class="filters panel">
+        <div class="filter-row">
+          <label class="search"><input id="search" type="search" aria-label="효과 검색" placeholder="자막, 타이핑, 선 그래프 검색"></label>
+          <select id="category" aria-label="카테고리"><option value="">전체 카테고리</option></select>
+          <select id="use-filter" aria-label="활용 분야"><option value="">모든 활용 분야</option></select>
+          <label class="check"><input type="checkbox" id="only-3d"> 3D 실습</label>
+        </div>
+        <div class="filter-options">
+          <div class="tabs">
+            <button type="button" id="all" aria-pressed="true">전체 <b id="n-all"></b></button>
+            <button type="button" id="picks" aria-pressed="false"><span aria-hidden="true">★</span> 처음 추천 <b id="n-picks"></b></button>
+            <button type="button" id="editable" aria-pressed="false">편집 가능 <b id="n-editable"></b></button>
+          </div>
+          <button type="button" id="motion-toggle" class="text-button" aria-pressed="false">목록 미리보기 멈춤</button>
+        </div>
+      </div>
+      <div class="results">
+        <span id="result-count" role="status"></span>
+        <button type="button" class="text-button" id="reset-filters" hidden>필터 초기화</button>
+      </div>
+      <div id="cards"></div>
+      <p id="empty-results" class="panel empty" hidden>검색 결과가 없어요. 다른 단어로 검색하거나 필터를 초기화해 주세요.</p>
+      <button class="button" id="load-more" type="button" hidden>효과 더 보기</button>
+    </section>
+
+    <section class="guide panel" id="guide" aria-labelledby="guide-title">
+      <h2 id="guide-title">실습 가이드</h2>
+      <ol>
+        <li><strong>효과 고르기</strong>원문을 복사해 대괄호 안을 바꾸거나, 편집 가능한 장면에서 직접 문구와 시간을 입력하세요.</li>
+        <li><strong>장면 이어 붙이기</strong>공통 설정에서 도구와 화면 비율을 고르세요. 내 장면에 담은 뒤 순서를 정하면 한 번에 복사할 수 있어요.</li>
+        <li><strong>영상 제작 요청하기</strong>작업 폴더에 원본 파일을 넣고 HyperFrames가 설치된 Codex나 Claude Code에 제작 요청을 붙여 넣으세요.</li>
+      </ol>
+      <details>
+        <summary>HyperFrames 설치 방법</summary>
+        <p><a href="https://hyperframes.heygen.com/quickstart" target="_blank" rel="noopener noreferrer">공식 시작 가이드</a>에 따라 Node.js를 준비하세요. 작업 폴더에서 아래 명령을 실행해 사용할 도구를 선택한 뒤 다시 열어 주세요.</p>
+        <div class="actions"><code id="install-command">npx skills add heygen-com/hyperframes</code><button type="button" class="button" id="copy-install">명령 복사</button></div>
+      </details>
+      <p>입력값과 내 장면은 이 브라우저에 저장돼요. 영상 파일 제작과 MP4 렌더링은 AI 도구의 작업 폴더에서 진행하세요.</p>
+    </section>
+  </main>
+  <footer>모션 효과 사전 · @GODSENG.MOM<br>© godseng.mom · 자유롭게 쓰되 무단 재판매 금지</footer>
+
+  <dialog id="editor" aria-labelledby="editor-title">
+    <div class="dialog-inner">
+      <div class="dialog-head"><div><p class="dialog-context" id="editor-category"></p><h2 id="editor-title"></h2><p class="dialog-context" id="editor-english"></p></div><button type="button" class="close" data-close aria-label="장면 편집 닫기">×</button></div>
+      <div class="editor-grid">
+        <div class="editor-visual">
+          <div class="preview-frame" id="editor-frame"><canvas id="editor-canvas" width="640" height="360" role="img" aria-label="선택한 모션 예제 미리보기"></canvas></div>
+          <div class="editor-preview-actions"><button type="button" class="button" id="editor-play">다시 재생</button><span id="editor-duration"></span></div>
+          <div id="photo-control" hidden>
+            <label class="file-label">내 사진으로 미리보기 <input type="file" id="photo-input" accept="image/*"></label>
+            <div class="photo-meta"><small>사진은 이 브라우저 안에서만 사용해요.</small><button id="photo-remove" type="button" class="text-button" hidden>사진 빼기</button></div>
+          </div>
+          <p id="editor-desc" class="dialog-context"></p>
+        </div>
+        <div>
+          <form id="editor-fields"></form>
+          <p class="notice" id="editor-notice" hidden></p>
+          <div class="mode" role="group" aria-label="프롬프트 길이">
+            <button type="button" data-mode="short" aria-pressed="true">간단</button>
+            <button type="button" data-mode="detailed" aria-pressed="false">타이밍까지</button>
+          </div>
+          <label class="output-label" for="prompt-output">완성된 프롬프트</label>
+          <textarea id="prompt-output" readonly rows="7" spellcheck="false"></textarea>
+          <div class="dialog-actions"><button class="button" type="button" id="add-scene">내 장면에 담기</button><button class="button button-green" type="button" id="copy-scene">프롬프트 복사</button></div>
+        </div>
+      </div>
+    </div>
+  </dialog>
+
+  <dialog id="settings" aria-labelledby="settings-title">
+    <div class="dialog-inner">
+      <div class="dialog-head"><div><h2 id="settings-title">공통 설정</h2><p class="dialog-context">장면 편집과 내 장면의 제작 요청에 적용돼요.</p></div><button type="button" class="close" data-close aria-label="공통 설정 닫기">×</button></div>
+      <form id="settings-form" class="form-fields">
+        <label>AI 도구 <select name="tool" id="tool"><option value="generic">HyperFrames (공통)</option><option value="codex">Codex</option><option value="claude">Claude Code</option></select></label>
+        <label>화면 비율 <select name="ratio" id="ratio"><option value="16:9">가로 16:9</option><option value="9:16">세로 9:16</option><option value="1:1">정사각형 1:1</option><option value="4:5">세로 4:5</option></select></label>
+        <label>색과 분위기 <small>선택</small><input name="mood" id="mood" type="text" maxlength="120" placeholder="예: 짙은 초록, 차분한 분위기"></label>
+        <label>기존 영상 파일 <small>선택</small><input name="video" id="video" type="text" maxlength="150" placeholder="예: lesson.mp4"></label>
+        <div class="dialog-actions"><button class="button button-green" type="submit">설정 저장</button></div>
+      </form>
+    </div>
+  </dialog>
+
+  <dialog id="queue" aria-labelledby="queue-title">
+    <div class="dialog-inner">
+      <div class="dialog-head"><div><h2 id="queue-title">내 장면</h2><p class="dialog-context">순서를 정한 뒤 한 번에 프롬프트를 복사할 수 있어요.</p></div><button type="button" class="close" data-close aria-label="내 장면 닫기">×</button></div>
+      <p class="empty" id="queue-empty">아직 담은 장면이 없어요. 예제를 열고 ‘내 장면에 담기’를 눌러 보세요.</p>
+      <div id="queue-content" hidden>
+        <ol id="queue-list"></ol>
+        <p class="notice" id="queue-warnings" role="status" hidden></p>
+        <label class="output-label" for="queue-output">합친 프롬프트</label>
+        <textarea id="queue-output" readonly rows="8" spellcheck="false"></textarea>
+        <div class="dialog-actions"><button class="button" type="button" id="download-queue">TXT 저장</button><button class="button button-green" type="button" id="copy-queue">전체 복사</button></div>
+      </div>
+    </div>
+  </dialog>
+
+  <dialog id="manual-copy" aria-labelledby="copy-title">
+    <div class="dialog-inner">
+      <div class="dialog-head"><h2 id="copy-title">직접 복사하기</h2><button type="button" class="close" data-close aria-label="직접 복사 닫기">×</button></div>
+      <p>아래 문장을 길게 누르거나 Ctrl+C로 복사하세요.</p>
+      <textarea id="manual-output" aria-label="복사할 문장" readonly rows="10"></textarea>
+    </div>
+  </dialog>
+  <div id="toast" role="status" aria-live="polite"></div>
+  <noscript>효과를 미리 보고 프롬프트를 만들려면 브라우저에서 JavaScript를 켜 주세요.</noscript>
+</body>
+</html>
