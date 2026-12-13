@@ -1,5 +1,5 @@
 import Phaser from "phaser";
-import { SHOWCASE_GUIDE } from "../../../shared/showcase/guide";
+import { SHOWCASE_GUIDE, SHOWCASE_PASTOR, type ShowcaseGuide } from "../../../shared/showcase/guide";
 import {
   BOOTH_FOOTPRINT,
   BOOTHS,
@@ -18,6 +18,11 @@ import { getGuidePose } from "./guide-walk";
 import { getNearbyProject } from "./proximity";
 
 const FOLLOW_CAMERA_MAX_WIDTH = 700;
+// Leave the booth preview and the space directly in front of its desk clear.
+const PASTOR_POSITION = {
+  x: BOOTHS[0].x + 54,
+  y: BOOTHS[0].y + BOOTH_FOOTPRINT.height / 2 + 180,
+};
 const LABEL_FONT = "Geist, Pretendard Variable, sans-serif";
 
 function fitLine(
@@ -37,7 +42,7 @@ export interface GameHandlers {
   onMove(message: Extract<ClientMessage, { type: "move" }>): void;
   onProjectSelect(slug: string): void;
   onOpenChat(): void;
-  onTalkToGuide(): void;
+  onTalkToGuide(guide: ShowcaseGuide): void;
   onNearbyChange(slug: string | null): void;
   onReady(): void;
   onError(): void;
@@ -84,6 +89,10 @@ export class ShowcaseScene extends Phaser.Scene {
     this.load.image("school-room", SCHOOL_ART.room);
     this.load.image("school-booth", SCHOOL_ART.booth);
     this.load.spritesheet("school-avatars", SCHOOL_ART.avatars, {
+      frameWidth: AVATAR_FRAME.width,
+      frameHeight: AVATAR_FRAME.height,
+    });
+    this.load.spritesheet(SHOWCASE_PASTOR.id, SCHOOL_ART.pastor, {
       frameWidth: AVATAR_FRAME.width,
       frameHeight: AVATAR_FRAME.height,
     });
@@ -139,6 +148,11 @@ export class ShowcaseScene extends Phaser.Scene {
           .setInteractive({ useHandCursor: true })
           .on("pointerdown", () => this.handlers.onProjectSelect(project.slug));
     }
+    if (this.textures.exists(SHOWCASE_PASTOR.id)) {
+      const { x, y } = PASTOR_POSITION;
+      this.add.ellipse(x, y, 30, 9, 0x482a22, 0.24).setDepth(y);
+      this.add.sprite(x, y, SHOWCASE_PASTOR.id, 0).setOrigin(0.5, 1).setDepth(y);
+    }
     this.guideShadow = this.add.ellipse(0, 0, 30, 9, 0x482a22, 0.24);
     this.guideSprite = this.add.sprite(0, 0, "school-avatars").setOrigin(0.5, 1);
     this.updateGuide(0);
@@ -166,14 +180,20 @@ export class ShowcaseScene extends Phaser.Scene {
         return;
       }
       if (event.code !== "KeyE") return;
+      event.preventDefault();
       if (this.nearby) {
         this.handlers.onProjectSelect(this.nearby);
         return;
       }
       const self = this.avatars.get(this.selfId);
+      if (!self) return;
       const guide = this.guidePose;
-      if (self && Math.hypot(self.x - guide.x, self.y - guide.y) <= SHOWCASE_GUIDE.talkRadius)
-        this.handlers.onTalkToGuide();
+      const guideDistance = Math.hypot(self.x - guide.x, self.y - guide.y);
+      const pastorDistance = Math.hypot(self.x - PASTOR_POSITION.x, self.y - PASTOR_POSITION.y);
+      if (pastorDistance <= SHOWCASE_PASTOR.talkRadius && pastorDistance <= guideDistance)
+        this.handlers.onTalkToGuide(SHOWCASE_PASTOR);
+      else if (guideDistance <= SHOWCASE_GUIDE.talkRadius)
+        this.handlers.onTalkToGuide(SHOWCASE_GUIDE);
     });
     this.scale.on("resize", this.resize, this);
     this.resize();
@@ -188,9 +208,11 @@ export class ShowcaseScene extends Phaser.Scene {
       zoom: camera.zoom,
     };
   }
-  getGuideAnchor() {
+  getGuideAnchor(guide: ShowcaseGuide) {
     if (!this.ready) return;
-    const point = this.screenPoint(this.guidePose.x, this.guidePose.y);
+    if (guide.id === SHOWCASE_PASTOR.id && !this.textures.exists(guide.id)) return;
+    const pose = guide.id === SHOWCASE_PASTOR.id ? PASTOR_POSITION : this.guidePose;
+    const point = this.screenPoint(pose.x, pose.y);
     if (point.x < 22 || point.x > this.scale.width - 22 || point.y < 44 || point.y > this.scale.height) return;
     return { x: Math.round(point.x), y: Math.round(point.y), zoom: point.zoom };
   }

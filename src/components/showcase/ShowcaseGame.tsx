@@ -1,7 +1,7 @@
 "use client";
 import Phaser from "phaser";
 import { useEffect, useRef, type RefObject } from "react";
-import { SHOWCASE_GUIDE } from "../../../shared/showcase/guide";
+import { SHOWCASE_GUIDE, SHOWCASE_PASTOR, type ShowcaseGuide } from "../../../shared/showcase/guide";
 import type {
   ChatMessage,
   ClientMessage,
@@ -23,13 +23,14 @@ interface Props {
   onMove(message: Extract<ClientMessage, { type: "move" }>): void;
   onProjectSelect(slug: string): void;
   onOpenChat(): void;
-  onTalkToGuide(): void;
+  onTalkToGuide(guide: ShowcaseGuide): void;
   onNearbyChange(slug: string | null): void;
   onError(): void;
 }
 export default function ShowcaseGame(props: Props) {
   const container = useRef<HTMLDivElement>(null);
   const guide = useRef<HTMLButtonElement>(null);
+  const pastor = useRef<HTMLButtonElement>(null);
   const guideBubble = useRef<HTMLParagraphElement>(null);
   const latest = useRef(props);
   const scene = useRef<ShowcaseScene | null>(null);
@@ -44,7 +45,7 @@ export default function ShowcaseGame(props: Props) {
         onMove: (message) => latest.current.onMove(message),
         onProjectSelect: (slug) => latest.current.onProjectSelect(slug),
         onOpenChat: () => latest.current.onOpenChat(),
-        onTalkToGuide: () => latest.current.onTalkToGuide(),
+        onTalkToGuide: (speaker) => latest.current.onTalkToGuide(speaker),
         onNearbyChange: (slug) => latest.current.onNearbyChange(slug),
         onReady: () => clearTimeout(timer),
         onError: () => {
@@ -72,7 +73,25 @@ export default function ShowcaseGame(props: Props) {
       });
       let lastPanel: HTMLElement | null = null;
       let lastPosition = "";
-      let lastGuidePosition = "";
+      const lastPositions = new Map<string, string>();
+      function positionActor(speaker: ShowcaseGuide, button: HTMLButtonElement | null) {
+        if (!button) return;
+        const anchor = next.getGuideAnchor(speaker);
+        if (!anchor) {
+          if (lastPositions.delete(speaker.id)) delete button.dataset.positioned;
+          return;
+        }
+        const { x, y, zoom } = anchor;
+        const position = `${x}:${y}:${zoom}`;
+        if (position !== lastPositions.get(speaker.id)) {
+          button.style.left = `${x}px`;
+          button.style.top = `${y}px`;
+          button.style.setProperty("--guide-zoom", String(zoom));
+          button.dataset.positioned = "true";
+          lastPositions.set(speaker.id, position);
+        }
+        return anchor;
+      }
       let guideBubbleSize: {
         element: HTMLParagraphElement;
         viewportWidth: number;
@@ -82,19 +101,14 @@ export default function ShowcaseGame(props: Props) {
         actorHeight: number;
       } | undefined;
       game.events.on(Phaser.Core.Events.POST_RENDER, () => {
-        const guideButton = guide.current;
-        const guideAnchor = next.getGuideAnchor();
+        const roamingAnchor = positionActor(SHOWCASE_GUIDE, guide.current);
+        const pastorAnchor = positionActor(SHOWCASE_PASTOR, pastor.current);
         const announcement = guideBubble.current;
+        const isPastor = announcement?.dataset.speaker === SHOWCASE_PASTOR.id;
+        const guideButton = isPastor ? pastor.current : guide.current;
+        const guideAnchor = isPastor ? pastorAnchor : roamingAnchor;
         if (guideButton && guideAnchor) {
           const { x, y, zoom } = guideAnchor;
-          const position = `${x}:${y}:${zoom}`;
-          if (position !== lastGuidePosition) {
-            guideButton.style.left = `${x}px`;
-            guideButton.style.top = `${y}px`;
-            guideButton.style.setProperty("--guide-zoom", String(zoom));
-            guideButton.dataset.positioned = "true";
-            lastGuidePosition = position;
-          }
           if (announcement) {
             const { width: viewportWidth, height: viewportHeight } = next.scale;
             if (
@@ -129,9 +143,8 @@ export default function ShowcaseGame(props: Props) {
           } else {
             guideBubbleSize = undefined;
           }
-        } else if (guideButton && lastGuidePosition) {
-          delete guideButton.dataset.positioned;
-          lastGuidePosition = "";
+        } else {
+          guideBubbleSize = undefined;
           if (announcement) delete announcement.dataset.placement;
         }
         const { previewBoothNumber, previewElement } = latest.current;
@@ -187,9 +200,19 @@ export default function ShowcaseGame(props: Props) {
         className={styles.guideActor}
         aria-label={`${SHOWCASE_GUIDE.name}와 대화`}
         aria-controls="showcase-chat"
-        onClick={props.onTalkToGuide}
+        onClick={() => props.onTalkToGuide(SHOWCASE_GUIDE)}
       >
         <span className={styles.guideName}>{SHOWCASE_GUIDE.name}</span>
+      </button>
+      <button
+        ref={pastor}
+        type="button"
+        className={styles.guideActor}
+        aria-label={`${SHOWCASE_PASTOR.name}와 대화`}
+        aria-controls="showcase-chat"
+        onClick={() => props.onTalkToGuide(SHOWCASE_PASTOR)}
+      >
+        <span className={styles.guideName}>{SHOWCASE_PASTOR.name}</span>
       </button>
       {props.guideAnnouncement && (
         <p
@@ -197,9 +220,12 @@ export default function ShowcaseGame(props: Props) {
           ref={guideBubble}
           className={styles.guideAnnouncement}
           data-guide-announcement
+          data-speaker={props.guideAnnouncement.senderId}
           aria-hidden="true"
         >
-          {props.guideAnnouncement.body}
+          <span className={props.guideAnnouncement.senderId === SHOWCASE_PASTOR.id ? styles.pastorReply : undefined}>
+            {props.guideAnnouncement.body}
+          </span>
         </p>
       )}
       <MobileControls

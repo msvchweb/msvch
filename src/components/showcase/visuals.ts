@@ -4,6 +4,7 @@ export const SCHOOL_ART = {
   room: "/assets/showcase-school/winter-church.webp",
   booth: "/assets/showcase-school/crt-desk.png",
   avatars: "/assets/showcase-school/avatars-expanded.png",
+  pastor: "/assets/showcase-school/pastor.png",
 } as const;
 
 export const AVATAR_FRAME = { width: 48, height: 64 };

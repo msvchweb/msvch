@@ -314,7 +314,10 @@ it("broadcasts chat once, acknowledges a retry, and preserves moderation on rejo
   rejoined.ws.close();
 });
 
-it("publishes a single guide reply to an accepted mention and includes it in later snapshots", async () => {
+it.each([
+  ["@명비AI", "showcase-guide", "명비AI"],
+  ["@목사님", "showcase-pastor", "이양재 목사 AI"],
+])("publishes exactly one reply from the speaker addressed by %s", async (prefix, guideId, name) => {
   const room = bindings.ROOMS.get(bindings.ROOMS.newUniqueId());
   const asker = await join(room);
   const observer = await join(room);
@@ -326,7 +329,7 @@ it("publishes a single guide reply to an accepted mention and includes it in lat
   try {
     const question = receive(observer.ws, "chat.message");
     asker.ws.send(JSON.stringify({
-      type: "chat.send", clientMessageId, body: "@명비AI 작품은 어디에 있나요?",
+      type: "chat.send", clientMessageId, body: `${prefix} 작품은 어디에 있나요?`,
     }));
     const event = await question;
     if (event.type !== "chat.message") throw new Error("Missing question");
@@ -335,17 +338,18 @@ it("publishes a single guide reply to an accepted mention and includes it in lat
     expect((await claim(observer.visitorId)).status).toBe(404);
     expect(await (await claim(asker.visitorId)).json()).toEqual({
       questionId: event.message.id,
+      guideId,
       question: "작품은 어디에 있나요?",
     });
     expect(await (await claim(asker.visitorId)).json()).toBeNull();
 
     const reply = receive(observer.ws, "chat.message", (message) =>
-      message.type === "chat.message" && message.message.nickname === "명비AI",
+      message.type === "chat.message" && message.message.nickname === name,
     );
     const answer = { questionId: event.message.id, answer: "1번 부스에서 보실 수 있어요." };
     expect((await call("guide-chat-reply", answer)).status).toBe(200);
     const delivered = await reply;
-    expect(delivered).toMatchObject({ message: { nickname: "명비AI", body: answer.answer } });
+    expect(delivered).toMatchObject({ message: { senderId: guideId, nickname: name, body: answer.answer } });
     if (delivered.type !== "chat.message") throw new Error("Missing reply");
     const answeredAt = delivered.message.createdAt;
     expect((await call("guide-chat-reply", answer)).status).toBe(200);
@@ -354,7 +358,7 @@ it("publishes a single guide reply to an accepted mention and includes it in lat
     try {
       if (later.snapshot.type !== "room.snapshot") throw new Error("Missing snapshot");
       expect(later.snapshot.recentChat.map((message) => message.body)).toEqual([
-        "@명비AI 작품은 어디에 있나요?",
+        `${prefix} 작품은 어디에 있나요?`,
         answer.answer,
       ]);
     } finally {

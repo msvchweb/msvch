@@ -1,12 +1,12 @@
 "use client";
 import { useEffect, useImperativeHandle, useRef, useState, type Ref } from "react";
-import { getGuideQuestion, GUIDE_MENTION, SHOWCASE_GUIDE } from "../../../shared/showcase/guide";
+import { parseGuideMention, SHOWCASE_GUIDE, SHOWCASE_PASTOR, type ShowcaseGuide } from "../../../shared/showcase/guide";
 import type { ChatMessage } from "../../../shared/showcase/protocol";
 import styles from "./showcase.module.css";
 
 export interface ChatPanelHandle {
   focusInput(): void;
-  askGuide(): void;
+  askGuide(guide: ShowcaseGuide): void;
 }
 
 export function ChatPanel({
@@ -21,12 +21,14 @@ export function ChatPanel({
   ref?: Ref<ChatPanelHandle>;
   messages: ChatMessage[];
   connected: boolean;
-  guidePending?: boolean;
+  guidePending?: string;
   onSend(id: string, body: string): boolean;
   onSendAccepted?(): void;
   delivery: Record<string, "sent" | "failed">;
 }) {
   const [draft, setDraft] = useState("");
+  const mention = parseGuideMention(draft);
+  const empty = !draft.trim() || mention?.question === "";
   const [pending, setPending] = useState<{ id: string; body: string } | null>(
     null,
   );
@@ -55,11 +57,11 @@ export function ChatPanel({
   }, [messages, historyOpen]);
   function send() {
     const body = draft.trim();
-    if (!body || body === GUIDE_MENTION || !connected || Array.from(body).length > 200) return;
+    if (empty || !connected || Array.from(body).length > 200) return;
     const id =
       pending?.body === body && !sent ? pending.id : crypto.randomUUID();
     if (onSend(id, body)) {
-      if (getGuideQuestion(body)) setHistoryOpen(true);
+      if (mention) setHistoryOpen(true);
       setPending({ id, body });
       setTimedOut(false);
       setNotice("");
@@ -77,13 +79,13 @@ export function ChatPanel({
     focusInput() {
       input.current?.focus({ preventScroll: true });
     },
-    askGuide() {
+    askGuide(guide) {
       if (!connected || waiting) return;
-      setDraft((current) =>
-        getGuideQuestion(current) || current.trim() === GUIDE_MENTION
-          ? current
-          : `${GUIDE_MENTION} ${current}`,
-      );
+      setDraft((current) => {
+        const previous = parseGuideMention(current);
+        if (previous?.guide.id === guide.id && previous.question) return current;
+        return `${guide.mention} ${previous?.question ?? current.trimStart()}`;
+      });
       setHistoryOpen(true);
       input.current?.focus();
     },
@@ -105,10 +107,11 @@ export function ChatPanel({
         <p className={styles.chatWelcome}>
           작품을 구경하며 인사를 나눠 보세요.
           <br />
-          명비AI에게 물어보려면 질문 앞에 {GUIDE_MENTION}를 붙여 주세요.
+          질문 앞에 {SHOWCASE_GUIDE.mention} 또는 {SHOWCASE_PASTOR.mention}을 붙이면 해당 AI가 답해요.
         </p>
         {messages.map((message) => (
-          <div key={message.id} className={styles.chatMessage} data-guide={message.senderId === SHOWCASE_GUIDE.id}>
+          <div key={message.id} className={styles.chatMessage}
+            data-guide={message.senderId === SHOWCASE_GUIDE.id || message.senderId === SHOWCASE_PASTOR.id}>
             <div>
               <strong>{message.nickname}</strong>
               <time dateTime={new Date(message.createdAt).toISOString()}>
@@ -180,17 +183,20 @@ export function ChatPanel({
             disabled={
               !connected ||
               waiting ||
-              !draft.trim() ||
-              draft.trim() === GUIDE_MENTION ||
+              empty ||
               Array.from(draft).length > 200
             }
           >
             {waiting ? "전송 중" : "보내기"}
           </button>
         </div>
-        {(notice || pending || guidePending) && (
+        {mention?.guide.id === SHOWCASE_PASTOR.id && !pending ? (
           <p role="status" className={`${styles.smallNotice} ${styles.chatNotice}`}>
-            {(guidePending && !waiting ? `${SHOWCASE_GUIDE.name}가 답변을 준비하고 있어요.` : notice) ||
+            {SHOWCASE_PASTOR.name}와의 대화는 전체 공개됩니다.
+          </p>
+        ) : (notice || pending || guidePending) && (
+          <p role="status" className={`${styles.smallNotice} ${styles.chatNotice}`}>
+            {(guidePending && !waiting ? `${guidePending}가 답변을 준비하고 있어요.` : notice) ||
               (sent
                 ? "전송했습니다. 새 메시지를 입력해 주세요."
                 : waiting

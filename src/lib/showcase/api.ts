@@ -2,6 +2,7 @@ import "server-only";
 import { NextRequest, NextResponse } from "next/server";
 import { ZodError } from "zod";
 import { getClientIp } from "@/lib/rate-limit";
+import type { GuideChatContext } from "../../../shared/showcase/guide";
 import type { Actor, ProjectDetail } from "../../../shared/showcase/protocol";
 import { hash } from "../../../shared/showcase/crypto";
 import { errorResponse, readBody } from "../../../shared/showcase/http";
@@ -100,9 +101,7 @@ export async function handleShowcaseApi(
       if (path === "/guide-chat") {
         const input = GuideChatInputSchema.parse(body);
         const system: Actor = { kind: "system", ipHash };
-        const context = await callShowcaseWorker<{
-          questionId: string;
-          question: string;
+        const context = await callShowcaseWorker<GuideChatContext & {
           projects: ProjectDetail[];
         } | null>({
           method: "POST",
@@ -115,6 +114,7 @@ export async function handleShowcaseApi(
             { question: context.question, history: [] },
             context.projects,
             request.signal,
+            context.guideId,
           );
           await callShowcaseWorker({
             method: "POST",

@@ -1,6 +1,7 @@
 import { DurableObject } from "cloudflare:workers";
 import {
-  getGuideQuestion,
+  parseGuideMention,
+  type GuideChatContext,
   GUIDE_ANNOUNCEMENT_INTERVAL_MS,
   GUIDE_ANNOUNCEMENTS,
   GUIDE_REPLY_QUIET_MS,
@@ -221,7 +222,7 @@ export class ShowcaseRoom extends DurableObject<Env> {
       await this.ctx.storage.setAlarm(next);
     }
   }
-  private claimGuideQuestion(visitorId: string, clientMessageId: string) {
+  private claimGuideQuestion(visitorId: string, clientMessageId: string): GuideChatContext | null {
     if (this.muted(visitorId))
       throw new ShowcaseError(403, "MUTED", "잠시 채팅이 제한되었습니다.");
     const sql = this.ctx.storage.sql;
@@ -231,30 +232,35 @@ export class ShowcaseRoom extends DurableObject<Env> {
       clientMessageId,
       Date.now() - 60_000,
     ).toArray()[0];
-    const question = message && getGuideQuestion(message.body);
-    if (!question)
+    const mention = message && parseGuideMention(message.body);
+    if (!mention?.question)
       throw new ShowcaseError(404, "QUESTION_NOT_FOUND", "채팅에 질문을 다시 보내 주세요.");
     const claim = sql.exec(
       "INSERT OR IGNORE INTO guide_requests (message_id, created_at) VALUES (?,?) RETURNING message_id",
       message.id,
       message.created_at,
     ).toArray()[0];
-    return claim ? { questionId: message.id, question } : null;
+    return claim ? { questionId: message.id, guideId: mention.guide.id, question: mention.question } : null;
   }
   private publishGuideReply(questionId: string, answer: string) {
     const message = this.ctx.storage.transactionSync(() => {
+      // Only the accepted message determines the speaker, including after hibernation.
+      const original = this.ctx.storage.sql.exec<Pick<ChatRow, "body">>(
+        "SELECT body FROM chat WHERE id=?", questionId,
+      ).toArray()[0];
+      const mention = original && parseGuideMention(original.body);
+      if (!mention?.question) return null;
       const claim = this.ctx.storage.sql.exec(
-        "UPDATE guide_requests SET answered=1 WHERE message_id=? AND answered=0 AND created_at>? AND EXISTS (SELECT 1 FROM chat WHERE id=?) RETURNING message_id",
+        "UPDATE guide_requests SET answered=1 WHERE message_id=? AND answered=0 AND created_at>? RETURNING message_id",
         questionId,
         Date.now() - 120_000,
-        questionId,
       ).toArray()[0];
       if (!claim) return null;
       const reply: ChatMessage = {
         id: crypto.randomUUID(),
         clientMessageId: questionId,
-        senderId: SHOWCASE_GUIDE.id,
-        nickname: SHOWCASE_GUIDE.name,
+        senderId: mention.guide.id,
+        nickname: mention.guide.name,
         body: answer,
         createdAt: Date.now(),
       };

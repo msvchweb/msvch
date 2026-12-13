@@ -1,10 +1,30 @@
 export const SHOWCASE_GUIDE = {
   id: "showcase-guide",
   name: "명비AI",
+  mention: "@명비AI",
   talkRadius: 144,
 } as const;
 
-export const GUIDE_MENTION = `@${SHOWCASE_GUIDE.name}`;
+export const SHOWCASE_PASTOR = {
+  id: "showcase-pastor",
+  name: "이양재 목사 AI",
+  mention: "@목사님",
+  talkRadius: 120,
+} as const;
+
+export type ShowcaseGuide = typeof SHOWCASE_GUIDE | typeof SHOWCASE_PASTOR;
+export interface GuideChatContext {
+  questionId: string;
+  guideId: ShowcaseGuide["id"];
+  question: string;
+}
+
+const mentions = [
+  [SHOWCASE_GUIDE.mention, SHOWCASE_GUIDE],
+  [SHOWCASE_PASTOR.mention, SHOWCASE_PASTOR],
+  [`@${SHOWCASE_PASTOR.name}`, SHOWCASE_PASTOR],
+  ["@이양재 목사님", SHOWCASE_PASTOR],
+] as const;
 
 export const GUIDE_WELCOME_DELAY_MS = 15_000;
 export const GUIDE_ANNOUNCEMENT_INTERVAL_MS = 90_000;
@@ -17,9 +37,12 @@ export const GUIDE_ANNOUNCEMENTS = [
   "작품이나 관람 방법이 궁금하면 채팅에 @명비AI를 붙여 물어봐 주세요. 저를 눌러도 돼요!",
 ] as const;
 
-export function getGuideQuestion(message: string): string | null {
+export function parseGuideMention(message: string) {
   const text = message.trim();
-  if (!text.startsWith(GUIDE_MENTION)) return null;
-  const rest = text.slice(GUIDE_MENTION.length);
-  return /^\s/.test(rest) ? rest.trim() || null : null;
+  for (const [prefix, guide] of mentions) {
+    if (!text.startsWith(prefix)) continue;
+    const rest = text.slice(prefix.length);
+    if (!rest || /^\s/.test(rest)) return { guide, question: rest.trim() };
+  }
+  return null;
 }
