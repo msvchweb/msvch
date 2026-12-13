@@ -2,11 +2,12 @@ import "server-only";
 import { NextRequest, NextResponse } from "next/server";
 import { ZodError } from "zod";
 import { getClientIp } from "@/lib/rate-limit";
-import type { Actor } from "../../../shared/showcase/protocol";
+import type { Actor, ProjectDetail } from "../../../shared/showcase/protocol";
 import { hash } from "../../../shared/showcase/crypto";
 import { errorResponse, readBody } from "../../../shared/showcase/http";
 import { ShowcaseError } from "../../../shared/showcase/errors";
 import {
+  GuideChatInputSchema,
   GuestInputSchema,
   ProjectInputSchema,
 } from "../../../shared/showcase/schemas";
@@ -20,6 +21,7 @@ import {
 } from "./session";
 import { requireShowcaseAdmin } from "./admin";
 import { verifyShowcaseAsset } from "./assets";
+import { answerGuideQuestion, GuideInputSchema } from "./guide";
 function sameOrigin(request: NextRequest) {
   const origin = request.headers.get("origin");
   if (!origin || origin !== request.nextUrl.origin)
@@ -90,6 +92,45 @@ export async function handleShowcaseApi(
         maxAge: GUEST_MAX_AGE,
       });
       return response;
+    } else if (path === "/guide" || path === "/guide-chat") {
+      if (request.method !== "POST")
+        throw new ShowcaseError(405, "METHOD", "지원하지 않는 요청입니다.");
+      if (actor.kind !== "guest")
+        throw new ShowcaseError(401, "SESSION_REQUIRED", "전시장에 입장한 뒤 안내원에게 물어봐 주세요.");
+      if (path === "/guide-chat") {
+        const input = GuideChatInputSchema.parse(body);
+        const system: Actor = { kind: "system", ipHash };
+        const context = await callShowcaseWorker<{
+          questionId: string;
+          question: string;
+          projects: ProjectDetail[];
+        } | null>({
+          method: "POST",
+          path: "/guide-chat-context",
+          body: { ...input, visitorId: actor.guest.visitorId },
+          actor: system,
+        });
+        if (context) {
+          const answer = await answerGuideQuestion(
+            { question: context.question, history: [] },
+            context.projects,
+            request.signal,
+          );
+          await callShowcaseWorker({
+            method: "POST",
+            path: "/guide-chat-reply",
+            body: { questionId: context.questionId, answer },
+            actor: system,
+          });
+        }
+        return NextResponse.json({ ok: true }, { headers: { "Cache-Control": "private, no-store" } });
+      }
+      const input = GuideInputSchema.parse(body);
+      const projects = await callShowcaseWorker<ProjectDetail[]>({
+        method: "POST", path: "/guide-context", actor,
+      });
+      const answer = await answerGuideQuestion(input, projects, request.signal);
+      return NextResponse.json({ answer }, { headers: { "Cache-Control": "private, no-store" } });
     } else if (path === "/ticket" && request.method === "POST") {
       if (!previous)
         throw new ShowcaseError(

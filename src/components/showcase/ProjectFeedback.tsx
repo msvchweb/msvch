@@ -14,7 +14,13 @@ const blank = (): ReactionSummary => ({
   counts: { applause: 0, heart: 0, idea: 0, rocket: 0 },
   selected: [],
 });
-export function ProjectFeedback({ slug }: { slug: string }) {
+export function ProjectFeedback({
+  slug,
+  scrollableComments = false,
+}: {
+  slug: string;
+  scrollableComments?: boolean;
+}) {
   const { guest } = useGuest();
   const [page, setPage] = useState<CommentPage>({
     items: [],
@@ -242,7 +248,12 @@ export function ProjectFeedback({ slug }: { slug: string }) {
           {error}
         </p>
       )}
-      <div className={styles.commentList}>
+      <div
+        className={styles.commentList}
+        role={scrollableComments ? "region" : undefined}
+        aria-label={scrollableComments ? "방명록 댓글 목록" : undefined}
+        tabIndex={scrollableComments ? 0 : undefined}
+      >
         {page.items.map((item) => (
           <article className={styles.comment} key={item.id}>
             <div>

@@ -4,6 +4,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { BOOTHS, WORLD } from "../../../shared/showcase/map";
+import { getGuideQuestion, SHOWCASE_GUIDE } from "../../../shared/showcase/guide";
 import { ShowcaseTheme } from "./ShowcaseTheme";
 import { ShowcaseHeader } from "./ShowcaseHeader";
 import {
@@ -20,7 +21,8 @@ import {
 } from "@/lib/showcase/realtime-client";
 import { showcaseRequest, ShowcaseApiError } from "@/lib/showcase/client";
 import { GuestNameForm, GuestProvider, useGuest } from "./GuestNameForm";
-import { ChatPanel } from "./ChatPanel";
+import { ChatPanel, type ChatPanelHandle } from "./ChatPanel";
+import { ProjectFeedback } from "./ProjectFeedback";
 import { ProjectPanel } from "./ProjectPanel";
 import { ProjectPreview } from "./ProjectPreview";
 import { Modal } from "./Modal";
@@ -38,63 +40,70 @@ export function ProjectCards({
   projects: ProjectDetail[];
   onSelect?: (slug: string) => void;
 }) {
-  if (!projects.length)
-    return (
-      <div className={styles.empty}>
-        아직 공개된 작품이 없어요.
-        <br />
-        6~7명의 수강생이 자신만의 아이디어를 만들고 있습니다.
-      </div>
-    );
+  const publishedBooths = new Set(projects.map((project) => project.boothNumber));
+  const pendingBooths = BOOTHS.filter((booth) => !publishedBooths.has(booth.number));
   return (
-    <div className={styles.cards}>
-      {projects.map((project) => (
-        <Link
-          key={project.id}
-          className={`${styles.card} card`}
-          href={`/ai-course/showcase/${project.slug}`}
-          onClick={(event) => {
-            if (
-              onSelect &&
-              !event.metaKey &&
-              !event.ctrlKey &&
-              !event.shiftKey
-            ) {
-              event.preventDefault();
-              onSelect(project.slug);
-            }
-          }}
-        >
-          <div
-            className={styles.cardArt}
+    <>
+      <div className={styles.cards}>
+        {projects.map((project) => (
+          <Link
+            key={project.id}
+            className={`${styles.card} card`}
+            href={`/ai-course/showcase/${project.slug}`}
+            onClick={(event) => {
+              if (
+                onSelect &&
+                !event.metaKey &&
+                !event.ctrlKey &&
+                !event.shiftKey
+              ) {
+                event.preventDefault();
+                onSelect(project.slug);
+              }
+            }}
           >
-            {project.thumbnailKey ? (
-              <Image
-                src={assetUrl(project.thumbnailKey)}
-                alt={`${project.title} 미리보기`}
-                width={600}
-                height={360}
-              />
-            ) : (
-              <span className={styles.cardPlaceholder} aria-hidden>
-                {String(project.boothNumber).padStart(2, "0")}
+            <div
+              className={styles.cardArt}
+            >
+              {project.thumbnailKey ? (
+                <Image
+                  src={assetUrl(project.thumbnailKey)}
+                  alt={`${project.title} 미리보기`}
+                  width={600}
+                  height={360}
+                />
+              ) : (
+                <span className={styles.cardPlaceholder} aria-hidden>
+                  {String(project.boothNumber).padStart(2, "0")}
+                </span>
+              )}
+              <span className={styles.cardNumber}>
+                BOOTH {String(project.boothNumber).padStart(2, "0")}
               </span>
-            )}
-            <span className={styles.cardNumber}>
-              BOOTH {String(project.boothNumber).padStart(2, "0")}
-            </span>
-          </div>
-          <div className={styles.cardBody}>
-            <h3>{project.title}</h3>
-            <p>{project.summary}</p>
-            <div className={styles.cardFoot}>
-              <span>{project.authorName}</span>
-              <span>작품 만나기 ↗</span>
             </div>
-          </div>
-        </Link>
-      ))}
-    </div>
+            <div className={styles.cardBody}>
+              <h3>{project.title}</h3>
+              <p>{project.summary}</p>
+              <div className={styles.cardFoot}>
+                <span>{project.authorName}</span>
+                <span>작품 만나기 ↗</span>
+              </div>
+            </div>
+          </Link>
+        ))}
+      </div>
+      {pendingBooths.length > 0 && (
+        <ul className={styles.pendingBooths} aria-label="준비 중인 작품">
+          {pendingBooths.map((booth) => (
+            <li key={booth.number}>
+              <span>{String(booth.number).padStart(2, "0")}번</span>
+              <strong>{booth.exhibitor}</strong>
+              <span>작품 준비 중</span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </>
   );
 }
 function MapPreview({ projects, onEnter, ready }: {
@@ -114,7 +123,7 @@ function MapPreview({ projects, onEnter, ready }: {
           <div className={styles.mapWordmark} aria-hidden><span>OUR FIRST</span><span>WEB APPS.</span></div>
           {BOOTHS.map(booth => {
             const project = projects.find(p => p.boothNumber === booth.number);
-            const content = <><span className={styles.boothNumber}>{String(booth.number).padStart(2, "0")}</span><span>{project?.title ?? "준비 중"}</span></>;
+            const content = <><span className={styles.boothNumber}>{String(booth.number).padStart(2, "0")}</span><span>{project?.title ?? booth.exhibitor}</span></>;
             const style = { left: `${booth.x / WORLD.width * 100}%`, top: `${booth.y / WORLD.height * 100}%` };
             return project ? (
               <Link key={booth.number} className={styles.previewBooth} style={style} href={`/ai-course/showcase/${project.slug}`} aria-label={`${project.title} 작품 보기`}>{content}</Link>
@@ -135,8 +144,13 @@ function Exhibition({ projects }: { projects: ProjectDetail[] }) {
   const { guest, ready } = useGuest();
   const [entered, setEntered] = useState(false);
   const [entryOpen, setEntryOpen] = useState(false);
+  const [profileOpen, setProfileOpen] = useState(false);
+  const [guidePending, setGuidePending] = useState(0);
   const [listOpen, setListOpen] = useState(false);
-  const [selected, setSelected] = useState<ProjectDetail | null>(null);
+  const [selected, setSelected] = useState<{
+    project: ProjectDetail;
+    view: "details" | "guestbook";
+  } | null>(null);
   const [players, setPlayers] = useState<PlayerState[]>([]);
   const [selfId, setSelfId] = useState("");
   const [messages, setMessages] = useState<ChatMessage[]>([]);
@@ -144,14 +158,16 @@ function Exhibition({ projects }: { projects: ProjectDetail[] }) {
     {},
   );
   const [bubble, setBubble] = useState<ChatMessage | null>(null);
-  const [nearby, setNearby] = useState<string | null>(null);
-  const [dismissedPreview, setDismissedPreview] = useState<string | null>(null);
+  const [guideAnnouncement, setGuideAnnouncement] = useState<ChatMessage | null>(null);
+  const [previewSlug, setPreviewSlug] = useState<string | null>(null);
   const [status, setStatus] = useState<ConnectionStatus>("connecting");
   const [statusText, setStatusText] = useState("");
   const [error, setError] = useState("");
-  const [chatOpen, setChatOpen] = useState(false);
   const [gameError, setGameError] = useState(false);
+  const roomPage = useRef<HTMLElement>(null);
   const world = useRef<HTMLDivElement>(null);
+  const chatPanel = useRef<ChatPanelHandle>(null);
+  const guideQuestions = useRef(new Set<string>());
   const previewElement = useRef<HTMLElement>(null);
   const connection = useRef<RoomConnection | null>(null);
   const self = useRef("");
@@ -160,19 +176,15 @@ function Exhibition({ projects }: { projects: ProjectDetail[] }) {
     controller?: AbortController;
   }>({ generation: 0 });
   function focusWorld() {
-    const area = world.current;
-    if (!area) return;
-    area.focus({ preventScroll: true });
-    if (window.matchMedia("(max-width: 900px)").matches) {
-      const { bottom } = area.getBoundingClientRect();
-      if (bottom <= 0 || bottom > window.innerHeight) {
-        area.scrollIntoView({ block: "nearest" });
-      }
-    }
+    world.current?.focus({ preventScroll: true });
   }
   function cancelSelection() {
     selection.current.generation++;
     selection.current.controller?.abort();
+  }
+  function closeSelectedProject() {
+    cancelSelection();
+    setSelected(null);
   }
   useEffect(
     () => () => {
@@ -182,13 +194,55 @@ function Exhibition({ projects }: { projects: ProjectDetail[] }) {
     [],
   );
   useEffect(() => {
+    const page = roomPage.current;
+    const viewport = window.visualViewport;
+    if (!entered || !page || !viewport) return;
+    const syncViewport = () => {
+      page.style.setProperty("--room-viewport-height", `${viewport.height}px`);
+      page.style.setProperty("--room-viewport-top", `${viewport.offsetTop}px`);
+    };
+    syncViewport();
+    viewport.addEventListener("resize", syncViewport);
+    viewport.addEventListener("scroll", syncViewport);
+    return () => {
+      viewport.removeEventListener("resize", syncViewport);
+      viewport.removeEventListener("scroll", syncViewport);
+    };
+  }, [entered]);
+  useEffect(() => {
+    if (!guideAnnouncement) return;
+    const timeout = setTimeout(() => setGuideAnnouncement(null), 6000);
+    return () => clearTimeout(timeout);
+  }, [guideAnnouncement]);
+  useEffect(() => {
     if (!entered) return;
+    const questions = guideQuestions.current;
+    const guideController = new AbortController();
+    const signal = guideController.signal;
+    function requestGuideReply(clientMessageId: string) {
+      if (!questions.delete(clientMessageId)) return;
+      setGuidePending((pending) => pending + 1);
+      void showcaseRequest("/api/showcase/guide-chat", {
+        method: "POST",
+        body: { clientMessageId },
+        signal,
+        timeoutMs: 35_000,
+      }).catch((failure: unknown) => {
+        if (!signal.aborted)
+          setError(failure instanceof ShowcaseApiError
+            ? failure.message
+            : "명비AI의 답변이 지연되고 있어요. 잠시 후 다시 물어봐 주세요.");
+      }).finally(() => {
+        if (!signal.aborted) setGuidePending((pending) => pending - 1);
+      });
+    }
     function onEvent(event: ServerMessage) {
       if (event.type === "room.snapshot") {
         self.current = event.selfId;
         setSelfId(event.selfId);
         setPlayers(event.players);
         setMessages(event.recentChat);
+        setGuideAnnouncement(null);
       }
       if (event.type === "players.patch")
         setPlayers((previous) => {
@@ -215,26 +269,38 @@ function Exhibition({ projects }: { projects: ProjectDetail[] }) {
             event.message,
           ].slice(-50),
         );
-        setDelivery((previous) => ({
-          ...previous,
-          [event.message.clientMessageId]: "sent",
-        }));
-        setBubble(event.message);
+        if (event.announcement && event.message.senderId === SHOWCASE_GUIDE.id) {
+          setGuideAnnouncement(event.message);
+        } else {
+          setDelivery((previous) => ({
+            ...previous,
+            [event.message.clientMessageId]: "sent",
+          }));
+          setBubble(event.message);
+        }
+        if (event.message.senderId === self.current)
+          requestGuideReply(event.message.clientMessageId);
       }
-      if (event.type === "chat.ack")
+      if (event.type === "chat.ack") {
+        requestGuideReply(event.clientMessageId);
         setDelivery((previous) => ({
           ...previous,
           [event.clientMessageId]: "sent",
         }));
-      if (event.type === "chat.removed")
+      }
+      if (event.type === "chat.removed") {
         setMessages((previous) => previous.filter((m) => m.id !== event.id));
+        setGuideAnnouncement((current) => current?.id === event.id ? null : current);
+      }
       if (event.type === "error") {
         setError(event.message);
-        if (event.clientMessageId)
+        if (event.clientMessageId) {
+          questions.delete(event.clientMessageId);
           setDelivery((previous) => ({
             ...previous,
             [event.clientMessageId!]: "failed",
           }));
+        }
       }
     }
     const room = connectRoom({
@@ -242,10 +308,12 @@ function Exhibition({ projects }: { projects: ProjectDetail[] }) {
       onStatus: (next, text) => {
         setStatus(next);
         setStatusText(text);
-        if (next !== "connected")
+        if (next !== "connected") {
+          setGuideAnnouncement(null);
           setPlayers((previous) =>
             previous.filter((p) => p.id === self.current),
           );
+        }
       },
     });
     connection.current = room;
@@ -257,6 +325,8 @@ function Exhibition({ projects }: { projects: ProjectDetail[] }) {
       60000,
     );
     return () => {
+      guideController.abort();
+      questions.clear();
       clearInterval(expiry);
       room.close();
       connection.current = null;
@@ -275,7 +345,7 @@ function Exhibition({ projects }: { projects: ProjectDetail[] }) {
       );
       if (current !== selection.current.generation) return;
       setListOpen(false);
-      setSelected(project);
+      setSelected({ project, view: "details" });
     } catch (error) {
       if (current !== selection.current.generation || controller.signal.aborted)
         return;
@@ -285,7 +355,7 @@ function Exhibition({ projects }: { projects: ProjectDetail[] }) {
         (!(error instanceof ShowcaseApiError) || error.status >= 500)
       ) {
         setListOpen(false);
-        setSelected(cached);
+        setSelected({ project: cached, view: "details" });
         setError(
           "연결이 원활하지 않아 미리 불러온 작품을 보여드립니다. 웹앱 링크는 이용할 수 있습니다.",
         );
@@ -301,10 +371,11 @@ function Exhibition({ projects }: { projects: ProjectDetail[] }) {
     else setEntryOpen(true);
   }
   const preview =
-    nearby && nearby !== dismissedPreview && !selected && !listOpen && !gameError && status === "connected"
-      ? projects.find((project) => project.slug === nearby && project.isPublished)
+    previewSlug && !selected && !listOpen && !gameError && status === "connected"
+      ? projects.find((project) => project.slug === previewSlug && project.isPublished)
       : undefined;
   const previewBooth = preview && BOOTHS.find((booth) => booth.number === preview.boothNumber);
+  const roomNeedsReentry = ["full", "closed", "replaced"].includes(status);
   return (
     <div className={styles.page} data-showcase-page>
       <ShowcaseTheme view={entered ? "world" : "entry"} />
@@ -320,7 +391,7 @@ function Exhibition({ projects }: { projects: ProjectDetail[] }) {
               <div className={`${styles.heroCopy} hero-copy`}>
                 <p className={styles.eyebrow}>AI COURSE / SHOWCASE</p>
                 <h1>AI 수강생의<br />첫 웹앱 전시회<span className={styles.headingDot}>.</span></h1>
-                <p className={styles.lead}>6–7명이 AI와 함께 만든 첫 웹앱. 전시장을 걷고, 직접 써 보고, 만든 사람에게 한마디를 남겨 주세요.</p>
+                <p className={styles.lead}>7명이 AI와 함께 만든 첫 웹앱. 전시장을 걷고, 직접 써 보고, 만든 사람에게 한마디를 남겨 주세요.</p>
                 <div className={styles.heroActions}>
                   <button className={`${styles.primary} btn`} onClick={enter} disabled={!ready}>전시장 입장 <span aria-hidden>↗</span></button>
                   <a href="#showcase-works" className={styles.backLink}>출품작 둘러보기 <span aria-hidden>↓</span></a>
@@ -334,7 +405,7 @@ function Exhibition({ projects }: { projects: ProjectDetail[] }) {
           <section id="showcase-works" className={`${styles.collection} ground-inverse`} data-screens={projects.length > 3 ? 2 : 1}>
             <div className="wrap">
               <div className={styles.sectionHead}>
-                <div><p className={styles.eyebrow}>THE COLLECTION</p><h2>수강생의 출품작</h2><span className={styles.workCount}>{String(projects.length).padStart(2, "0")} WORKS</span></div>
+                <div><p className={styles.eyebrow}>THE COLLECTION</p><h2>수강생의 출품작</h2><span className={styles.workCount}>{BOOTHS.length}개 부스</span></div>
                 <p>각자의 아이디어에서 시작한 웹앱.<br />작품을 열면 소개와 실행 링크를 볼 수 있어요.</p>
               </div>
               <ProjectCards projects={projects} />
@@ -356,7 +427,7 @@ function Exhibition({ projects }: { projects: ProjectDetail[] }) {
           </footer>
         </>
       ) : (
-        <main>
+        <main ref={roomPage} className={styles.worldPage}>
           <header className={styles.worldHeader}>
             <h1>
               <span className={styles.worldMark} aria-hidden>●</span> 우리의 작은 전시회
@@ -376,22 +447,17 @@ function Exhibition({ projects }: { projects: ProjectDetail[] }) {
               >
                 작품 목록
               </button>
-              <button
-                className={styles.mobileChatToggle}
-                onClick={() => setChatOpen(!chatOpen)}
-              >
-                {chatOpen ? "채팅 접기" : "채팅 열기"}
-              </button>
+              <button onClick={() => setProfileOpen(true)}>내 캐릭터</button>
               <button
                 onClick={() => {
                   setEntered(false);
-                  cancelSelection();
-                  setSelected(null);
+                  setGuideAnnouncement(null);
+                  closeSelectedProject();
                   setListOpen(false);
                   setPlayers([]);
-                  setNearby(null);
-                  setDismissedPreview(null);
+                  setPreviewSlug(null);
                   setError("");
+                  setGuidePending(0);
                 }}
               >
                 나가기
@@ -401,7 +467,7 @@ function Exhibition({ projects }: { projects: ProjectDetail[] }) {
           {status !== "connected" && (
             <div className={styles.connectionBanner} role="status">
               <span>{statusText}</span>
-              {["full", "closed", "replaced"].includes(status) && (
+              {roomNeedsReentry && (
                 <button
                   onClick={() => {
                     setError("");
@@ -442,18 +508,18 @@ function Exhibition({ projects }: { projects: ProjectDetail[] }) {
                   projects={projects}
                   players={players}
                   selfId={selfId}
-                  enabled={!selected && !listOpen && status === "connected"}
+                  enabled={!selected && !listOpen && !profileOpen && status === "connected"}
                   previewBoothNumber={previewBooth?.number}
                   previewElement={previewElement}
                   bubble={bubble}
+                  guideAnnouncement={guideAnnouncement}
                   onMove={(message) => {
                     connection.current?.send(message);
                   }}
-                  onProjectSelect={(slug) => void selectProject(slug)}
-                  onNearbyChange={(slug) => {
-                    setNearby(slug);
-                    setDismissedPreview(null);
-                  }}
+                  onProjectSelect={setPreviewSlug}
+                  onOpenChat={() => chatPanel.current?.focusInput()}
+                  onTalkToGuide={() => chatPanel.current?.askGuide()}
+                  onNearbyChange={setPreviewSlug}
                   onError={() => setGameError(true)}
                 />
               )}
@@ -462,22 +528,24 @@ function Exhibition({ projects }: { projects: ProjectDetail[] }) {
                   key={preview.slug}
                   project={preview}
                   panelRef={previewElement}
-                  onOpen={() => void selectProject(preview.slug)}
+                  onOpenGuestbook={() => setSelected({ project: preview, view: "guestbook" })}
                   onClose={() => {
-                    setDismissedPreview(preview.slug);
+                    setPreviewSlug(null);
                     focusWorld();
                   }}
                 />
               ) : (
-                <span className={styles.gameHint}>
-                  WASD / 방향키로 이동 · 부스를 눌러 작품 보기
+                <span className={`${styles.gameHint} ${styles.keyboardHint}`}>
+                  WASD / 방향키로 이동 · Enter로 채팅 · 부스를 눌러 미리보기
                 </span>
               )}
             </div>
-            <div className={!chatOpen ? styles.chatHidden : undefined}>
+            <div className={styles.chatDock}>
               <ChatPanel
+                ref={chatPanel}
                 messages={messages}
                 connected={status === "connected"}
+                guidePending={guidePending > 0}
                 delivery={delivery}
                 onSendAccepted={focusWorld}
                 onSend={(id, body) => {
@@ -486,13 +554,14 @@ function Exhibition({ projects }: { projects: ProjectDetail[] }) {
                     delete next[id];
                     return next;
                   });
-                  return (
+                  const accepted =
                     connection.current?.send({
                       type: "chat.send",
                       clientMessageId: id,
                       body,
-                    }) ?? false
-                  );
+                    }) ?? false;
+                  if (accepted && getGuideQuestion(body)) guideQuestions.current.add(id);
+                  return accepted;
                 }}
               />
             </div>
@@ -513,6 +582,22 @@ function Exhibition({ projects }: { projects: ProjectDetail[] }) {
           />
         </Modal>
       )}
+      {profileOpen && (
+        <Modal
+          title="이름·캐릭터 변경"
+          onClose={() => setProfileOpen(false)}
+          returnFocusRef={world}
+        >
+          <GuestNameForm
+            editing
+            label="저장"
+            onComplete={() => {
+              setProfileOpen(false);
+              if (!roomNeedsReentry) connection.current?.reconnect();
+            }}
+          />
+        </Modal>
+      )}
       {listOpen && (
         <Modal
           title="전시 중인 작품"
@@ -527,14 +612,18 @@ function Exhibition({ projects }: { projects: ProjectDetail[] }) {
           />
         </Modal>
       )}
-      {selected && (
-        <ProjectPanel
-          project={selected}
-          onClose={() => {
-            cancelSelection();
-            setSelected(null);
-          }}
-        />
+      {selected?.view === "details" && (
+        <ProjectPanel project={selected.project} onClose={closeSelectedProject} />
+      )}
+      {selected?.view === "guestbook" && (
+        <Modal
+          title={`${selected.project.title} 방명록`}
+          className={styles.retroDialog}
+          onClose={closeSelectedProject}
+          returnFocusRef={world}
+        >
+          <ProjectFeedback slug={selected.project.slug} scrollableComments />
+        </Modal>
       )}
     </div>
   );

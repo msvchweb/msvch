@@ -1,9 +1,13 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page, type WebSocketRoute } from "@playwright/test";
 import fs from "node:fs";
 import path from "node:path";
 import dotenv from "dotenv";
-import { hash, signToken } from "../shared/showcase/crypto";
+import { hash, signToken, verifyToken } from "../shared/showcase/crypto";
+import { GUIDE_ANNOUNCEMENTS, SHOWCASE_GUIDE } from "../shared/showcase/guide";
 import { BOOTH_FOOTPRINT, BOOTHS, WORLD } from "../shared/showcase/map";
+import type { Actor, ChatMessage, ServerMessage } from "../shared/showcase/protocol";
+import { GuestSessionSchema } from "../shared/showcase/schemas";
+import { getGuidePose, GUIDE_WALK_INTERVAL } from "../src/components/showcase/guide-walk";
 const config = dotenv.parse(
   fs.readFileSync(path.join(process.cwd(), ".env.local")),
 );
@@ -11,42 +15,44 @@ test.skip(
   process.env.SHOWCASE_E2E !== "1",
   "Opt in to local-only exhibition integration tests with SHOWCASE_E2E=1.",
 );
-test.beforeAll(async () => {
+async function callWorker<T>(
+  method: string,
+  route: string,
+  input?: unknown,
+  actor: Actor = { kind: "admin", userId: "42c023e4-c6de-4cda-b7cf-cb01f1bd02fd" },
+): Promise<T> {
   const origin = new URL(config.SHOWCASE_WORKER_URL);
   if (!["127.0.0.1", "localhost"].includes(origin.hostname))
     throw new Error("E2E fixtures must only target a local Worker");
-  async function call(method: string, route: string, input?: unknown) {
-    const body = input ? JSON.stringify(input) : "";
-    const token = await signToken(
-      {
-        aud: "service",
-        exp: Date.now() + 60000,
-        method,
-        path: route,
-        bodyHash: await hash(body),
-        actor: {
-          kind: "admin",
-          userId: "42c023e4-c6de-4cda-b7cf-cb01f1bd02fd",
-        },
-      },
-      config.SHOWCASE_SERVICE_SECRET,
-    );
-    const response = await fetch(new URL(route, origin), {
+  const body = input ? JSON.stringify(input) : "";
+  const token = await signToken(
+    {
+      aud: "service",
+      exp: Date.now() + 60000,
       method,
-      headers: {
-        authorization: `Bearer ${token}`,
-        "Content-Type": "application/json",
-      },
-      ...(body ? { body } : {}),
-    });
-    expect(response.ok).toBeTruthy();
-    return response.json();
-  }
-  const projects = await call("GET", "/admin/projects");
+      path: route,
+      bodyHash: await hash(body),
+      actor,
+    },
+    config.SHOWCASE_SERVICE_SECRET,
+  );
+  const response = await fetch(new URL(route, origin), {
+    method,
+    headers: {
+      authorization: `Bearer ${token}`,
+      "Content-Type": "application/json",
+    },
+    ...(body ? { body } : {}),
+  });
+  expect(response.ok).toBeTruthy();
+  return response.json() as Promise<T>;
+}
+test.beforeAll(async () => {
+  const projects = await callWorker<Array<{ slug: string; id: string }>>("GET", "/admin/projects");
   const existing = projects.find(
     (p: { slug: string }) => p.slug === "local-demo",
   );
-  await call(
+  await callWorker(
     existing ? "PATCH" : "POST",
     existing ? `/admin/projects/${existing.id}` : "/admin/projects",
     {
@@ -75,7 +81,9 @@ async function enter(page: Page, name: string, screenshot?: string, color?: stri
     .getByRole("button", { name: "전시장 입장", exact: true })
     .click();
   await expect(page.getByText(/명 함께 관람 중/)).toBeVisible();
-  await expect(page.locator("canvas")).toBeVisible();
+  const canvas = page.getByRole("region", { name: "전시장 조작 화면" }).locator("canvas");
+  await expect(canvas).toHaveCount(1);
+  await expect(canvas).toBeVisible();
 }
 
 async function startInFrontOfBooth(page: Page, y: number) {
@@ -97,6 +105,48 @@ async function whileHolding(page: Page, key: string, check: () => Promise<void>)
     await page.keyboard.up(key);
   }
 }
+
+test("switches between desktop movement and chat with Enter without a mouse", async ({ browser }) => {
+  const page = await browser.newPage();
+  let position: { x: number; moving: boolean } | undefined;
+  page.on("websocket", (socket) => socket.on("framesent", ({ payload }) => {
+    if (!String(payload).startsWith("{")) return;
+    const message = JSON.parse(String(payload));
+    if (message.type === "move") position = message;
+  }));
+  try {
+    await enter(page, "키보드 관람객");
+    const world = page.getByRole("region", { name: "전시장 조작 화면" });
+    const chat = page.getByLabel("전체 채팅 메시지");
+    await whileHolding(page, "ArrowRight", async () => {
+      await expect.poll(() => position?.x ?? 0).toBeGreaterThan(655);
+      await page.keyboard.press("Enter");
+      await expect(chat).toBeFocused();
+      await expect.poll(() => position?.moving).toBe(false);
+    });
+
+    const text = `전시 잘 보고 갑니다. ${Date.now()}`;
+    await chat.fill(text);
+    await whileHolding(page, "Enter", async () => {
+      await expect(world).toBeFocused();
+      // A repeated keydown from the same press must not reopen the chat.
+      await page.keyboard.down("Enter");
+      await expect(world).toBeFocused();
+    });
+    await expect(page.getByRole("log").getByText(text, { exact: true })).toBeVisible();
+    await expect(chat).toHaveValue("");
+
+    const before = position!.x;
+    await whileHolding(page, "ArrowRight", () =>
+      expect.poll(() => position?.x ?? 0).toBeGreaterThan(before + 12),
+    );
+    await page.keyboard.press("Enter");
+    await expect(chat).toBeFocused();
+  } finally {
+    await page.close();
+  }
+});
+
 test("two browsers see movement, exchange chat, and persist feedback", async ({
   browser,
 }, testInfo) => {
@@ -178,6 +228,7 @@ test("two browsers see movement, exchange chat, and persist feedback", async ({
         y: box.height / 2 + (BOOTHS[0].y - 70 - WORLD.height / 2) * zoom,
       },
     });
+    await a.getByRole("button", { name: "방명록" }).click();
     const feedback = `로컬 검증 응원 ${Date.now()}`;
     await a.getByLabel("작품에 남길 댓글").fill(feedback);
     await a.getByRole("button", { name: "댓글 남기기" }).click();
@@ -189,6 +240,10 @@ test("two browsers see movement, exchange chat, and persist feedback", async ({
       "aria-pressed",
       "true",
     );
+    await expect(a).toHaveURL(/\/ai-course\/showcase$/);
+    await a.getByRole("dialog", { name: "테스트용 작품 방명록" }).getByRole("button", { name: "닫기" }).click();
+    await expect(a.getByRole("region", { name: "전시장 조작 화면" })).toBeFocused();
+    await expect(a.getByText("2명 함께 관람 중")).toBeVisible();
     await a.goto("/ai-course/showcase/local-demo");
     await expect(a.getByText(feedback, { exact: true })).toBeVisible();
     await expect(a.getByRole("button", { name: /하트/ })).toHaveAttribute(
@@ -199,6 +254,7 @@ test("two browsers see movement, exchange chat, and persist feedback", async ({
       "target",
       "_blank",
     );
+    await expect(a.getByRole("link", { name: "작품 상세 페이지" })).toHaveCount(0);
     await a.screenshot({
       path: testInfo.outputPath("project-detail.png"),
       fullPage: true,
@@ -209,6 +265,78 @@ test("two browsers see movement, exchange chat, and persist feedback", async ({
     await contextB.close();
   }
 });
+test("updates a visitor name and avatar in the room and preserves their position", async ({ browser }) => {
+  const [contextA, contextB] = await Promise.all([browser.newContext(), browser.newContext()]);
+  const [a, b] = await Promise.all([contextA.newPage(), contextB.newPage()]);
+  const snapshots: Array<{ selfId: string; players: Array<{ id: string; nickname: string; color: string; x: number; y: number }> }> = [];
+  const peerProfiles: Array<{ nickname: string; color: string }> = [];
+  let lastMove: { x: number; y: number; moving: boolean } | undefined;
+  a.on("websocket", (socket) => {
+    socket.on("framereceived", (frame) => {
+      if (!String(frame.payload).startsWith("{")) return;
+      const message = JSON.parse(String(frame.payload));
+      if (message.type === "room.snapshot") snapshots.push(message);
+    });
+    socket.on("framesent", (frame) => {
+      if (!String(frame.payload).startsWith("{")) return;
+      const message = JSON.parse(String(frame.payload));
+      if (message.type === "move") lastMove = message;
+    });
+  });
+  b.on("websocket", (socket) => socket.on("framereceived", (frame) => {
+    if (!String(frame.payload).startsWith("{")) return;
+    const message = JSON.parse(String(frame.payload));
+    if (message.type === "players.patch")
+      peerProfiles.push(...message.players);
+  }));
+  try {
+    const legacySession = await a.request.post("/api/showcase/session", {
+      headers: { Origin: "http://localhost:3100" },
+      data: { nickname: "처음 이름", color: "lavender" },
+    });
+    expect(legacySession.ok()).toBe(true);
+    await a.goto("/ai-course/showcase");
+    await a.getByRole("button", { name: "전시장 입장", exact: true }).click();
+    await expect(a.getByText(/명 함께 관람 중/)).toBeVisible();
+    await enter(b, "함께 보는 사람");
+    await a.bringToFront();
+    await whileHolding(a, "ArrowRight", () => expect.poll(() => lastMove?.x ?? 0).toBeGreaterThan(680));
+    await expect.poll(() => lastMove?.moving).toBe(false);
+    const before = lastMove!;
+    await a.getByRole("button", { name: "내 캐릭터", exact: true }).click();
+    const rename = a.getByRole("dialog", { name: "이름·캐릭터 변경" });
+    const choices = rename.getByRole("group", { name: "나의 캐릭터" }).getByRole("button");
+    await expect(choices).toHaveCount(6);
+    expect(await choices.evaluateAll((buttons) => buttons.map((button) => button.getAttribute("aria-label"))))
+      .toEqual(["민트 캐릭터", "코랄 캐릭터", "노랑 캐릭터", "보라색 여성 캐릭터", "청록색 여성 캐릭터", "진분홍 여성 캐릭터"]);
+    const input = rename.getByLabel("새 이름");
+    await expect(input).toHaveValue("처음 이름");
+    await input.fill("바꾼 이름");
+    await expect(rename.getByRole("button", { name: "노랑 캐릭터" })).toHaveAttribute("aria-pressed", "true");
+    await rename.getByRole("button", { name: "진분홍 여성 캐릭터" }).click();
+    await rename.getByRole("button", { name: "저장" }).click();
+    await expect(rename).toHaveCount(0);
+    await expect(a.getByRole("region", { name: "전시장 조작 화면" })).toBeFocused();
+    const renamedPlayer = () => snapshots.at(-1)?.players.find((p) => p.id === snapshots.at(-1)?.selfId);
+    await expect.poll(() => renamedPlayer()?.nickname).toBe("바꾼 이름");
+    expect(renamedPlayer()).toMatchObject({ color: "cranberry", x: before.x, y: before.y });
+    await expect.poll(() => peerProfiles).toContainEqual(expect.objectContaining({
+      nickname: "바꾼 이름",
+      color: "cranberry",
+    }));
+    const session = await a.request.get("/api/showcase/session");
+    expect(await session.json()).toEqual({ nickname: "바꾼 이름", color: "cranberry" });
+    const chat = a.getByLabel("전체 채팅 메시지");
+    const message = `새 이름으로 함께 관람하고 있어요. ${Date.now()}`;
+    await chat.fill(message);
+    await chat.press("Enter");
+    const received = b.getByRole("log").getByText(message, { exact: true });
+    await expect(received.locator("..").getByText("바꾼 이름", { exact: true })).toBeVisible();
+  } finally {
+    await Promise.all([contextA.close(), contextB.close()]);
+  }
+});
+
 test("mobile layout supports entry and chat, and a second tab replaces the first", async ({
   browser,
 }, testInfo) => {
@@ -229,6 +357,19 @@ test("mobile layout supports entry and chat, and a second tab replaces the first
       }),
     );
     await enter(a, "모바일 관람객");
+    // The development indicator otherwise covers the bottom-left chat control.
+    await a.addStyleTag({ content: "nextjs-portal { display: none !important; }" });
+    const input = a.getByLabel("전체 채팅 메시지");
+    await expect(input).toBeInViewport();
+    await expect(a.getByRole("region", { name: "카카오톡 브라우저 안내" })).toHaveCount(0);
+    await expect(a.getByText(/WASD/)).toBeHidden();
+    const history = a.getByRole("button", { name: "대화 내역" });
+    await expect(history).toHaveAttribute("aria-expanded", "false");
+    await history.tap();
+    await expect(a.getByRole("log")).toBeInViewport();
+    await expect(input).toBeInViewport();
+    await history.tap();
+    await expect(a.getByRole("log")).toBeHidden();
     await expect(a.getByLabel("캐릭터 이동 조이스틱")).toBeVisible();
     const joystick = await a.getByLabel("캐릭터 이동 조이스틱").boundingBox();
     if (!joystick) throw new Error("Missing joystick");
@@ -246,10 +387,11 @@ test("mobile layout supports entry and chat, and a second tab replaces the first
     }
     await a.screenshot({
       path: testInfo.outputPath("mobile-world.png"),
-      fullPage: true,
+      timeout: 10000,
     });
-    await a.getByRole("button", { name: "채팅 열기" }).click();
-    await expect(a.getByLabel("전체 채팅 메시지")).toBeVisible();
+    await expect(input).toBeInViewport();
+    await a.setViewportSize({ width: 390, height: 480 });
+    await expect(input).toBeInViewport();
     const b = await context.newPage();
     await b.goto("/ai-course/showcase");
     await b.getByRole("button", { name: "전시장 입장", exact: true }).click();
@@ -259,6 +401,158 @@ test("mobile layout supports entry and chat, and a second tab replaces the first
     ).toBeVisible();
   } finally {
     await context.close();
+  }
+});
+
+test("lets a mobile visitor ask the wandering guide in shared chat", async ({ browser }) => {
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  const observer = await browser.newPage();
+  try {
+    const question = `작품은 어디에 있나요? ${Date.now()}`;
+    const answer = `1번 부스에서 테스트용 작품을 보실 수 있어요. ${Date.now()}`;
+    await page.route("**/api/showcase/guide-chat", async (route) => {
+      const { clientMessageId } = route.request().postDataJSON();
+      const cookie = (await page.context().cookies()).find(({ name }) => name === "showcase_guest");
+      const token = await verifyToken(cookie?.value ?? "", config.SHOWCASE_SESSION_SECRET, "session");
+      const { visitorId } = GuestSessionSchema.parse(token?.guest);
+      const actor: Actor = { kind: "system", ipHash: await hash(visitorId) };
+      const context = await callWorker<{ questionId: string; question: string }>(
+        "POST", "/guide-chat-context", { visitorId, clientMessageId }, actor,
+      );
+      expect(context.question).toBe(question);
+      await callWorker("POST", "/guide-chat-reply", { questionId: context.questionId, answer }, actor);
+      await route.fulfill({ json: { ok: true } });
+    });
+    await enter(observer, "함께 보는 관람객");
+    const routeStart = Math.floor(Date.now() / GUIDE_WALK_INTERVAL) * GUIDE_WALK_INTERVAL;
+    await page.clock.setFixedTime(routeStart + 1000);
+    await enter(page, "안내원 관람객", undefined, "청록색 여성 캐릭터");
+    const session = await page.request.get("/api/showcase/session");
+    expect(await session.json()).toMatchObject({ nickname: "안내원 관람객", color: "teal" });
+
+    const actor = page.getByRole("button", { name: "명비AI와 대화" });
+    await expect(actor).toBeVisible();
+    const initialLeft = await actor.evaluate((button) => button.style.left);
+    await page.clock.setFixedTime(routeStart + 2200);
+    await expect.poll(() => actor.evaluate((button) => button.style.left)).not.toBe(initialLeft);
+    await actor.tap();
+    const chat = page.getByLabel("전체 채팅 메시지");
+    await expect(chat).toBeFocused();
+    await expect(chat).toHaveValue("@명비AI ");
+    await chat.fill(`@명비AI ${question}`);
+    await page.getByRole("button", { name: "보내기", exact: true }).tap();
+    for (const visitor of [page, observer]) {
+      const log = visitor.getByRole("log");
+      await expect(log.getByText(`@명비AI ${question}`, { exact: true })).toBeVisible();
+      const reply = log.getByText(answer, { exact: true });
+      await expect(reply).toBeVisible();
+      await expect(reply.locator("..").getByText("명비AI", { exact: true })).toBeVisible();
+    }
+    await expect(page.getByRole("region", { name: "전시장 조작 화면" })).toBeFocused();
+    await expect(page).toHaveURL(/\/ai-course\/showcase$/);
+    await expect(chat).toHaveValue("");
+  } finally {
+    await Promise.all([page.close(), observer.close()]);
+  }
+});
+
+for (const mobile of [false, true]) {
+  test(`shows a live guide announcement in chat and above the NPC on ${mobile ? "mobile" : "desktop"}`, async ({ browser }, testInfo) => {
+    const page = await browser.newPage({
+      viewport: mobile ? { width: 390, height: 844 } : { width: 1440, height: 1000 },
+      isMobile: mobile,
+      hasTouch: mobile,
+    });
+    try {
+      const earlier: ChatMessage = {
+        id: crypto.randomUUID(), clientMessageId: crypto.randomUUID(),
+        senderId: SHOWCASE_GUIDE.id, nickname: SHOWCASE_GUIDE.name,
+        body: "이전 안내 방송입니다.", createdAt: Date.now() - 120_000,
+      };
+      let socket: WebSocketRoute | undefined;
+      await page.routeWebSocket((url) => url.pathname === "/room", (client) => {
+        socket = client;
+        const server = client.connectToServer();
+        server.onMessage((raw) => {
+          const event: ServerMessage | null = typeof raw === "string" && raw.startsWith("{") ? JSON.parse(raw) : null;
+          if (event?.type === "room.snapshot") {
+            client.send(JSON.stringify({ ...event, recentChat: [...event.recentChat, earlier] }));
+          } else if (event?.type !== "chat.message" || !event.announcement) {
+            client.send(raw);
+          }
+        });
+      });
+      const routeStart = Math.floor(Date.now() / GUIDE_WALK_INTERVAL) * GUIDE_WALK_INTERVAL;
+      const nearEntrance = routeStart + 1000;
+      await page.clock.setFixedTime(nearEntrance);
+      await enter(page, "정기 안내 관람객");
+      const world = page.getByRole("region", { name: "전시장 조작 화면" });
+      const actor = world.getByRole("button", { name: "명비AI와 대화" });
+      const bubble = world.locator("[data-guide-announcement]");
+      await expect(actor).toBeVisible();
+      await expect(bubble).toHaveCount(0);
+      const chat = page.getByLabel("전체 채팅 메시지");
+      if (!mobile) {
+        await world.focus();
+        await page.keyboard.press("Enter");
+        await expect(chat).toBeFocused();
+      }
+
+      const body = GUIDE_ANNOUNCEMENTS[0];
+      if (!socket) throw new Error("Missing room socket");
+      socket.send(JSON.stringify({
+        type: "chat.message",
+        announcement: true,
+        message: { ...earlier, id: crypto.randomUUID(), clientMessageId: crypto.randomUUID(), body, createdAt: Date.now() },
+      }));
+      await expect(bubble).toBeVisible();
+      await expect(bubble).toHaveText(body);
+      const before = await bubble.boundingBox();
+      await page.clock.setFixedTime(nearEntrance + 1200);
+      await expect.poll(async () => (await bubble.boundingBox())?.x).not.toBe(before?.x);
+      await expect(bubble).toBeInViewport();
+      await world.screenshot({ path: testInfo.outputPath("guide-announcement.png") });
+      if (mobile) {
+        const history = page.getByRole("button", { name: "대화 내역" });
+        await expect(history).toHaveAttribute("aria-expanded", "false");
+        const timeOutsideView = Array.from({ length: 240 }, (_, index) => routeStart + 1000 * index)
+          .find((time) => getGuidePose(time).x < 170 || getGuidePose(time).x > 1100);
+        if (timeOutsideView === undefined) throw new Error("Missing route outside the mobile camera");
+        await page.clock.setFixedTime(timeOutsideView);
+        await expect(bubble).toBeHidden();
+        await page.clock.setFixedTime(nearEntrance);
+        await expect(bubble).toBeVisible();
+        await actor.tap();
+        await expect(chat).toHaveValue("@명비AI ");
+        await expect(history).toHaveAttribute("aria-expanded", "true");
+      } else {
+        await expect(chat).toBeFocused();
+      }
+      const log = page.getByRole("log");
+      await expect(log.getByText(earlier.body, { exact: true })).toBeVisible();
+      await expect(log.getByText(body, { exact: true }).last()).toBeVisible();
+      await expect(bubble).toHaveCount(0, { timeout: 8000 });
+    } finally {
+      await page.close();
+    }
+  });
+}
+
+test("provides the external browser fallback only in KakaoTalk", async ({ browser }) => {
+  const page = await browser.newPage({
+    viewport: { width: 390, height: 844 },
+    isMobile: true,
+    userAgent: "Mozilla/5.0 (Linux; Android 14; Pixel 7) AppleWebKit/537.36 Chrome/126.0.0.0 Mobile Safari/537.36 KAKAOTALK/10.8.3 (INAPP)",
+  });
+  try {
+    await page.goto("/ai-course/showcase?ref=chat#showcase-works");
+    const fallback = page.getByRole("region", { name: "카카오톡 브라우저 안내" });
+    await expect(fallback.getByRole("button", { name: "기본 브라우저로 열기" })).toBeVisible();
+    await expect(fallback.getByText(/다른 브라우저로 열기/)).toBeVisible();
+    await fallback.getByRole("button", { name: "안내 닫기" }).click();
+    await expect(fallback).toHaveCount(0);
+  } finally {
+    await page.close();
   }
 });
 
@@ -318,14 +612,27 @@ test("shows a workstation preview on approach without taking movement or focus",
     await expect(preview).toHaveCount(0);
     await whileHolding(page, "ArrowDown", () => expect.poll(() => moves.at(-1)?.y ?? 0).toBeGreaterThan(489));
     await whileHolding(page, "ArrowUp", () => expect(preview).toBeVisible());
-    await preview.getByRole("button", { name: "작품 보기" }).click();
-    const detail = page.getByRole("dialog", { name: "테스트용 작품" });
-    await expect(detail.getByLabel("작품에 남길 댓글")).toBeVisible();
-    await detail.getByRole("button", { name: "닫기" }).click();
-    await expect(detail).toHaveCount(0);
+    await page.context().route("https://example.com/", (route) => route.fulfill({ body: "테스트용 작품" }));
+    const [work] = await Promise.all([
+      page.waitForEvent("popup"),
+      preview.getByRole("link", { name: "작품 보기" }).click(),
+    ]);
+    await expect(work).toHaveURL("https://example.com/");
+    await work.close();
+    await expect(page).toHaveURL(/\/ai-course\/showcase$/);
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+
+    await preview.getByRole("button", { name: "방명록" }).press("Space");
+    const guestbook = page.getByRole("dialog", { name: "테스트용 작품 방명록" });
+    await expect(guestbook.getByLabel("작품에 남길 댓글")).toBeVisible();
+    await expect(guestbook.getByRole("link")).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    await expect(guestbook).toHaveCount(0);
+    await expect(world).toBeFocused();
     await expect(preview).toBeVisible();
+    await preview.getByRole("button", { name: "닫기" }).click();
     await page.keyboard.press("e");
-    await expect(detail).toBeVisible();
+    await expect(preview).toBeVisible();
   } finally {
     await page.close();
   }
@@ -344,14 +651,21 @@ test("keeps the mobile joystick usable while the preview is showing", async ({ b
     const world = page.getByRole("region", { name: "전시장 조작 화면" });
     const joystick = page.getByLabel("캐릭터 이동 조이스틱");
     await expect(preview).toBeVisible();
-    await page.getByRole("button", { name: "채팅 열기" }).click();
     const input = page.getByLabel("전체 채팅 메시지");
+    await expect(input).toBeInViewport();
     await input.fill("공백없이길게쓴한글메시지도말풍선안에서보기좋게줄바꿈됩니다");
     await input.press("Enter");
     await expect(world).toBeFocused();
     await expect(input).toHaveValue("");
     await expect(joystick).toBeInViewport();
     await world.screenshot({ path: testInfo.outputPath("mobile-preview.png") });
+    await preview.getByRole("button", { name: "방명록" }).tap();
+    const guestbook = page.getByRole("dialog", { name: "테스트용 작품 방명록" });
+    await expect(guestbook.getByLabel("작품에 남길 댓글")).toBeVisible();
+    await expect(page).toHaveURL(/\/ai-course\/showcase$/);
+    await guestbook.getByRole("button", { name: "닫기" }).tap();
+    await expect(guestbook).toHaveCount(0);
+    await expect(world).toBeFocused();
     const panel = await preview.boundingBox();
     const stick = await joystick.boundingBox();
     if (!panel || !stick) throw new Error("Missing preview or joystick");

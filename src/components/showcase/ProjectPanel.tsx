@@ -1,6 +1,5 @@
 "use client";
 import Image from "next/image";
-import Link from "next/link";
 import {
   assetUrl,
   type ProjectDetail,
@@ -49,12 +48,6 @@ export function ProjectContent({ project }: { project: ProjectDetail }) {
             발표자료 보기 ↗
           </a>
         )}
-        <Link
-          className={styles.secondary}
-          href={`/ai-course/showcase/${project.slug}`}
-        >
-          작품 상세 페이지
-        </Link>
       </div>
       <ProjectFeedback key={project.slug} slug={project.slug} />
     </>

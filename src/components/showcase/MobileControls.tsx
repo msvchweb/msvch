@@ -17,12 +17,13 @@ export function MobileControls({
     let x = e.clientX - rect.left - rect.width / 2,
       y = e.clientY - rect.top - rect.height / 2;
     const length = Math.hypot(x, y);
-    if (length > 32) {
-      x *= 32 / length;
-      y *= 32 / length;
+    const travel = Math.max(1, rect.width / 2 - 20);
+    if (length > travel) {
+      x *= travel / length;
+      y *= travel / length;
     }
     setKnob({ x, y });
-    onChange(x / 32, y / 32);
+    onChange(x / travel, y / travel);
   }
   return (
     <div

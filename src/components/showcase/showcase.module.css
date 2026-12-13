@@ -16,6 +16,26 @@
 .page button { cursor: pointer; font-family: inherit; }
 .page button:disabled { opacity: .5; cursor: not-allowed; }
 .page :is(button, a, input, textarea, select):focus-visible { outline: 3px solid #1f2de6; outline-offset: 4px; }
+.browserHandoff {
+  position: fixed;
+  z-index: 60;
+  inset-inline: 12px;
+  bottom: max(12px, env(safe-area-inset-bottom));
+  margin-inline: auto;
+  width: min(440px, calc(100% - 24px));
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid #a9a0a0;
+  border-radius: 10px;
+  background: #f8f4ef;
+  color: #2c2320;
+  box-shadow: 0 8px 25px #291a2350;
+}
+.browserHandoff p { grid-column: 1 / -1; margin: 0; font-size: 14px; }
+.browserHandoff button { min-height: 44px; min-width: 44px; padding: 6px 12px; }
+.browserHandoff button:first-of-type { background: #343564; color: #fff; border-radius: 6px; }
 .page :global(.wrap) { width: min(1280px, calc(100% - 160px)); margin-inline: auto; }
 .skipLink { position: fixed; z-index: 120; top: 8px; left: 24px; padding: 12px 20px; background: #fff; color: #1f2de6; transform: translateY(-200%); }
 .skipLink:focus { transform: translateY(0); }
@@ -71,6 +91,26 @@
 .workCount { display: inline-block; margin-top: 12px; font-family: "Geist Mono", monospace; font-size: 16px; letter-spacing: 0; color: #8c949f; line-height: 1.6; }
 .sectionHead > p { color: var(--muted); font-size: 15px; line-height: 1.7; margin: 0; }
 .cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px; }
+.pendingBooths {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 270px), 1fr));
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.cards:not(:empty) + .pendingBooths { margin-top: 20px; }
+.pendingBooths li {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  font-size: 14px;
+}
+.pendingBooths li span { font-size: 12px; opacity: .75; }
 .page .card { display: grid; grid-template-columns: minmax(0, .9fr) minmax(0, 1fr); gap: 0; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; color: inherit; text-decoration: none; background: #17181a; min-height: 260px; padding: 0; }
 .page .card:only-child { grid-column: 1 / -1; grid-template-columns: 1fr 1fr; min-height: 420px; }
 .cardArt { position: relative; overflow: hidden; display: grid; place-items: center; background: #242c38; color: #b0c3dd; min-height: 240px; }
@@ -162,6 +202,7 @@
 }
 .colors {
   display: flex;
+  flex-wrap: wrap;
   gap: 12px;
 }
 .colorButton {
@@ -368,6 +409,67 @@
 .gameCanvas canvas {
   display: block;
 }
+.guideActor {
+  position: absolute;
+  z-index: 2;
+  display: grid;
+  justify-items: center;
+  gap: 3px;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 0 calc(64px * var(--guide-zoom, 1) + 3px);
+  background: transparent;
+  border: 0;
+  transform: translate(-50%, -100%);
+  visibility: hidden;
+}
+.guideActor[data-positioned="true"] { visibility: visible; }
+.guideName {
+  padding: 4px 7px;
+  border: 1px solid #634c34;
+  background: #fff1d3;
+  color: #34231c;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1;
+  white-space: nowrap;
+}
+.guideAnnouncement {
+  position: absolute;
+  z-index: 2;
+  box-sizing: border-box;
+  width: min(224px, calc(100% - 16px));
+  margin: 0;
+  padding: 8px 10px;
+  border: 1px solid #503827;
+  border-radius: 10px;
+  background: #fff6df;
+  color: #392719;
+  font-size: 15px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  word-break: keep-all;
+  pointer-events: none;
+  visibility: hidden;
+}
+.guideAnnouncement[data-placement] { visibility: visible; }
+.guideAnnouncement::after {
+  content: "";
+  position: absolute;
+  left: var(--guide-tail-x);
+  bottom: -6px;
+  width: 9px;
+  height: 9px;
+  border-right: 1px solid #503827;
+  border-bottom: 1px solid #503827;
+  background: #fff6df;
+  transform: translateX(-50%) rotate(45deg);
+}
+.guideAnnouncement[data-placement="below"]::after {
+  top: -6px;
+  bottom: auto;
+  transform: translateX(-50%) rotate(225deg);
+}
 .gameHint {
   position: absolute;
   top: 16px;
@@ -409,6 +511,9 @@
   max-height: calc(var(--preview-bottom) - 6px);
   visibility: hidden;
   overflow: auto;
+}
+.projectPreview,
+.dialog.retroDialog {
   padding: 2px;
   border: 2px solid;
   border-color: #fff #282828 #282828 #fff;
@@ -423,6 +528,9 @@
   position: sticky;
   top: 0;
   z-index: 1;
+}
+.previewHeader,
+.retroDialog .dialogTitle {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -433,7 +541,8 @@
   font-size: 13px;
   font-weight: 700;
 }
-.previewHeader button {
+.previewHeader button,
+.retroDialog .closeButton {
   flex: 0 0 auto;
   width: 26px;
   height: 26px;
@@ -443,7 +552,8 @@
   font-weight: 700;
 }
 .previewHeader button,
-.previewAction {
+.previewAction,
+.page .retroDialog :is(.closeButton, .reaction, .primary, .secondary) {
   border: 2px solid;
   border-color: #fff #303030 #303030 #fff;
   background: #c0c0c0;
@@ -451,7 +561,9 @@
   box-shadow: inset -1px -1px #808080;
 }
 .previewHeader button:active,
-.previewAction:active {
+.previewAction:active,
+.page .retroDialog :is(.closeButton, .reaction, .primary, .secondary):active,
+.page .retroDialog .reaction[aria-pressed="true"] {
   border-color: #303030 #fff #fff #303030;
   box-shadow: inset 1px 1px #808080;
 }
@@ -485,14 +597,23 @@
   line-height: 1.4;
   overflow-wrap: anywhere;
 }
-.previewAction {
+.previewActions {
   grid-area: action;
-  justify-self: center;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+}
+.previewAction {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   min-width: 100px;
   min-height: 34px;
   padding: 4px 12px;
   font-size: 14px;
   font-weight: 700;
+  text-decoration: none;
 }
 .previewBody[data-image="true"] {
   grid-template-areas: "title" "image" "summary" "action";
@@ -500,7 +621,8 @@
 .previewBody[data-image="false"] {
   grid-template-areas: "title" "summary" "action";
 }
-.page .projectPreview button:focus-visible {
+.page .projectPreview :is(button, a):focus-visible,
+.page .retroDialog button:focus-visible {
   outline: 1px dotted #141414;
   outline-offset: -5px;
 }
@@ -511,27 +633,136 @@
   }
   .previewAction { min-height: 44px; }
 }
+.dialog.retroDialog {
+  width: min(520px, calc(100% - 24px));
+  max-height: min(90dvh, calc(100dvh - 24px));
+  border-radius: 0;
+  --muted: #464646;
+}
+.dialog.retroDialog::backdrop {
+  background: #21191466;
+  backdrop-filter: none;
+}
+.retroDialog .dialogTitle {
+  margin-bottom: 0;
+}
+.retroDialog .dialogTitle h2 {
+  font-size: inherit;
+  font-weight: inherit;
+  line-height: 1.4;
+  letter-spacing: normal;
+  overflow-wrap: anywhere;
+}
+.page .retroDialog :is(.closeButton, .reaction, .primary, .secondary) {
+  border-radius: 0;
+}
+.retroDialog .feedback {
+  display: grid;
+  gap: 14px;
+  margin: 0;
+  padding: 16px;
+  border: 0;
+}
+.retroDialog .feedback h3 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 700;
+}
+.retroDialog :is(.reactions, .feedbackTools) {
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 0;
+}
+.retroDialog .reaction {
+  flex: 1 0 52px;
+  justify-content: center;
+  gap: 6px;
+  padding: 4px 8px;
+}
+.page .retroDialog .reaction[aria-pressed="true"] {
+  background: #e2e3ff;
+  color: #000080;
+}
+.retroDialog .reaction span {
+  color: inherit;
+}
+.page .retroDialog textarea,
+.retroDialog .commentList {
+  border: 2px solid;
+  border-color: #808080 #fff #fff #808080;
+  border-radius: 0;
+  background: #fff;
+}
+.retroDialog :is(textarea, .commentList):focus-visible {
+  outline: 2px solid #000080;
+  outline-offset: 1px;
+}
+.retroDialog .commentForm > div {
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+.retroDialog .commentList {
+  max-height: min(220px, 28dvh);
+  margin: 0;
+  padding: 0 12px;
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+.retroDialog .commentList:empty {
+  display: none;
+}
+.retroDialog .comment {
+  padding: 10px 0;
+}
+.retroDialog .comment:last-child {
+  border-bottom: 0;
+}
+.retroDialog .comment > div {
+  flex-wrap: wrap;
+}
+.page .retroDialog :is(.primary, .secondary) {
+  min-height: 44px;
+  padding: 6px 12px;
+  font-weight: 700;
+}
+.retroDialog .commentForm .primary {
+  margin-left: auto;
+  white-space: nowrap;
+}
+.retroDialog .feedbackTools {
+  justify-content: flex-end;
+}
+@media (max-width: 639px) {
+  .retroDialog .closeButton {
+    width: 44px;
+    height: 44px;
+  }
+  .page .retroDialog textarea {
+    font-size: 16px;
+  }
+}
 .joystick {
   display: none;
   position: absolute;
-  left: 22px;
-  bottom: 24px;
-  width: 108px;
-  height: 108px;
-  background: #ffffff90;
-  border: 2px solid #ffffffc0;
+  left: max(12px, env(safe-area-inset-left));
+  bottom: 12px;
+  width: 94px;
+  height: 94px;
+  background: #2b2420b8;
+  border: 2px solid #fff3de90;
   border-radius: 50%;
   z-index: 3;
   touch-action: none;
 }
 .joystickKnob {
   position: absolute;
-  left: 32px;
-  top: 32px;
-  width: 40px;
-  height: 40px;
+  inset: 0;
+  margin: auto;
+  width: 36px;
+  height: 36px;
   border-radius: 50%;
-  background: #1f2de6bb;
+  background: #f7ead6;
+  border: 2px solid #bfae9a;
   pointer-events: none;
 }
 .statusDot {
@@ -606,6 +837,8 @@
   border-radius: 0 10px 10px 10px;
   margin: 7px 0 0;
 }
+.chatMessage[data-guide="true"] p { background: #fff1d3; }
+.chatMessage[data-guide="true"] strong { color: #654a2d; }
 .chatForm {
   padding: 14px 16px 10px;
   border-top: 1px solid var(--line);
@@ -641,7 +874,7 @@
   margin: 0;
   padding: 0 12px 13px;
 }
-.mobileChatToggle {
+.chatHistoryToggle {
   display: none;
 }
 .srOnly {
@@ -735,7 +968,6 @@
 .dialog .cardArt { min-height: 220px; }
 .page .dialog .cardFoot span:last-child { color: #1f2de6; }
 .dialog .cardBody p, .dialog .cardFoot { color: #5d6470; }
-.dialog .colors { flex-wrap: wrap; }
 .page .worldHeader { min-height: 80px; }
 .page .chatSend button { min-height: 44px; }
 .page .chatForm textarea { font-size: 14px; }
@@ -766,17 +998,90 @@
   .previewJoin strong { font-size: 12px; }
   .previewJoin p { font-size: 11px; }
   .sectionHead { display: flex; align-items: flex-start; flex-direction: column; gap: 24px; }
-  .worldLayout { grid-template-columns: minmax(0, 1fr); }
-  .world { height: calc(100dvh - 140px); min-height: 420px; }
-  .chat { height: 360px; min-height: 0; }
-  .chatHidden { display: none; }
-  .mobileChatToggle { display: inline-flex; }
+  .worldPage {
+    position: fixed;
+    inset-inline: 0;
+    top: var(--room-viewport-top, 0px);
+    height: var(--room-viewport-height, 100dvh);
+    display: flex;
+    flex-direction: column;
+    background: var(--cream);
+    overflow: hidden;
+  }
+  .worldLayout {
+    flex: 1;
+    min-height: 0;
+    width: 100%;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr) auto;
+    padding: 0;
+    gap: 0;
+  }
+  .world { height: auto; min-height: 0; border: 0; border-radius: 0; }
+  .keyboardHint { display: none; }
   .joystick { display: block; }
-  .worldHeader { padding: 14px 20px; }
-  .worldHeader h1 { font-size: 17px; }
-  .gameHint { max-width: 220px; font-size: 11px; }
-  .worldTools { gap: 6px; }
-  .worldTools button { font-size: 12px; padding: 8px 11px; }
+  .page .worldHeader {
+    min-height: 0;
+    padding: max(5px, env(safe-area-inset-top)) max(10px, env(safe-area-inset-right)) 5px max(10px, env(safe-area-inset-left));
+  }
+  .worldHeader h1 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .worldTools { width: 100%; gap: 6px; }
+  .worldTools > span { margin-right: auto; white-space: nowrap; }
+  .worldTools button { font-size: 12px; padding: 6px 8px; }
+  .chatDock { position: relative; z-index: 5; }
+  .chat { min-height: 0; height: auto; border: 0; border-radius: 0; overflow: visible; }
+  .chatHeading, .chatRetention, .chatWelcome { display: none; }
+  .chat[data-history-open="false"] .chatMessages { display: none; }
+  .chatMessages {
+    position: absolute;
+    inset-inline: 10px;
+    bottom: calc(100% + 112px);
+    min-height: 0;
+    max-height: min(180px, max(64px, calc(var(--room-viewport-height, 100dvh) - 256px)));
+    padding: 8px 10px;
+    border: 1px solid #a9a0a0;
+    border-radius: 10px;
+    background: #fffcf6f5;
+    box-shadow: 0 6px 18px #2d231d40;
+    overscroll-behavior: contain;
+  }
+  .chatMessage { margin: 8px 0; }
+  .chatMessage p { padding: 6px 8px; }
+  .chatMessages:not(:has(.chatMessage)) .chatWelcome { display: block; margin: 0; padding: 6px; }
+  .chatForm {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 8px;
+    padding: 8px max(10px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left));
+    background: #f3efeb;
+  }
+  .chatHistoryToggle {
+    display: block;
+    min-height: 44px;
+    min-width: 44px;
+    border: 1px solid #cac0b9;
+    border-radius: 7px;
+    background: #fff;
+    color: #3b2d2a;
+    font-size: 12px;
+    font-weight: 700;
+  }
+  .chatHistoryToggle[aria-expanded="true"] { background: #e9dfd5; }
+  .page .chatForm textarea { height: 44px; min-height: 44px; padding: 10px; font-size: 16px; }
+  .chatSend { margin: 0; }
+  .chatSend button { padding-inline: 12px; background: #343564; white-space: nowrap; }
+  .chatSend small { display: none; }
+  .chatSend small[data-limit-exceeded="true"] {
+    position: absolute;
+    right: 10px;
+    bottom: 100%;
+    display: block;
+    padding: 4px 8px;
+    background: #fff;
+    color: #9b3125;
+  }
+  .chatNotice { grid-column: 1 / -1; margin: 0; }
 }
 @media (max-width: 639px) {
   .page :global(.wrap) { width: calc(100% - 48px); }
@@ -828,11 +1133,6 @@
   .dialog { width: calc(100% - 24px); padding: 22px; max-height: 92dvh; border-radius: 12px; }
   .dialogTitle h2 { font-size: 21px; }
   .closeButton { flex-shrink: 0; }
-  .worldLayout { padding: 0 10px 12px; gap: 10px; }
-  .worldHeader { flex-wrap: wrap; gap: 10px; }
-  .worldTools { flex-wrap: wrap; }
-  .world { min-height: 380px; height: calc(100dvh - 165px); }
-  .chat { height: 55dvh; min-height: 320px; }
   .connectionBanner { font-size: 12px; padding: 8px 14px; }
   .adminGrid, .adminRow { grid-template-columns: 1fr; }
   .adminList { grid-template-columns: 1fr 1fr; }

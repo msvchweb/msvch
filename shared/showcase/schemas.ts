@@ -68,6 +68,12 @@ export const ClientMessageSchema = z.discriminatedUnion("type", [
     })
     .strict(),
 ]);
+export const GuideChatInputSchema = z.object({ clientMessageId: z.uuid() }).strict();
+export const GuideChatContextSchema = GuideChatInputSchema.extend({ visitorId: z.uuid() });
+export const GuideChatReplySchema = z.object({
+  questionId: z.uuid(),
+  answer: plainText(600, true),
+}).strict();
 export const ReactionKindSchema = z.enum(
   Object.keys(REACTIONS) as [
     keyof typeof REACTIONS,

@@ -1,4 +1,12 @@
 import { DurableObject } from "cloudflare:workers";
+import {
+  getGuideQuestion,
+  GUIDE_ANNOUNCEMENT_INTERVAL_MS,
+  GUIDE_ANNOUNCEMENTS,
+  GUIDE_REPLY_QUIET_MS,
+  GUIDE_WELCOME_DELAY_MS,
+  SHOWCASE_GUIDE,
+} from "../../../shared/showcase/guide";
 import type {
   ChatMessage,
   GuestSession,
@@ -7,6 +15,8 @@ import type {
 } from "../../../shared/showcase/protocol";
 import {
   ClientMessageSchema,
+  GuideChatContextSchema,
+  GuideChatReplySchema,
   ModerationSchema,
 } from "../../../shared/showcase/schemas";
 import {
@@ -38,6 +48,11 @@ type ChatRow = {
   nickname: string;
   body: string;
   created_at: number;
+};
+type GuideSchedule = {
+  next_at: number | null;
+  next_index: number;
+  last_reply_at: number | null;
 };
 const DAY = 86400000;
 const MAX_MOVE_CREDIT = WORLD.speed;
@@ -72,6 +87,16 @@ export class ShowcaseRoom extends DurableObject<Env> {
     super(ctx, env);
     ctx.storage.sql.exec(
       "CREATE TABLE IF NOT EXISTS chat (id TEXT PRIMARY KEY, client_id TEXT NOT NULL, sender_id TEXT NOT NULL, nickname TEXT NOT NULL, body TEXT NOT NULL, created_at INTEGER NOT NULL); CREATE TABLE IF NOT EXISTS receipts (visitor TEXT NOT NULL, client_id TEXT NOT NULL, message_id TEXT NOT NULL, hash TEXT NOT NULL, created_at INTEGER NOT NULL, PRIMARY KEY(visitor,client_id)); CREATE TABLE IF NOT EXISTS mutes (visitor TEXT PRIMARY KEY, until_at INTEGER NOT NULL); CREATE TABLE IF NOT EXISTS chat_limits (visitor TEXT PRIMARY KEY, window INTEGER NOT NULL, count INTEGER NOT NULL, last_at INTEGER NOT NULL);",
+    );
+    ctx.storage.sql.exec(
+      "CREATE TABLE IF NOT EXISTS guide_requests (message_id TEXT PRIMARY KEY, created_at INTEGER NOT NULL, answered INTEGER NOT NULL DEFAULT 0)",
+    );
+    ctx.storage.sql.exec(
+      "CREATE TABLE IF NOT EXISTS guide_announcements (id INTEGER PRIMARY KEY CHECK (id=1), next_at INTEGER, next_index INTEGER NOT NULL DEFAULT 0, last_reply_at INTEGER)",
+    );
+    ctx.storage.sql.exec(
+      "INSERT OR IGNORE INTO guide_announcements (id,last_reply_at) VALUES (1,(SELECT MAX(created_at) FROM chat WHERE sender_id=?))",
+      SHOWCASE_GUIDE.id,
     );
     ctx.setWebSocketAutoResponse(
       new WebSocketRequestResponsePair("ping", "pong"),
@@ -116,6 +141,132 @@ export class ShowcaseRoom extends DurableObject<Env> {
       .reverse()
       .map(chat);
   }
+  private storeChat(message: ChatMessage) {
+    this.ctx.storage.sql.exec(
+      "INSERT INTO chat VALUES (?,?,?,?,?,?)",
+      message.id,
+      message.clientMessageId,
+      message.senderId,
+      message.nickname,
+      message.body,
+      message.createdAt,
+    );
+    this.ctx.storage.sql.exec(
+      "DELETE FROM chat WHERE id NOT IN (SELECT id FROM chat ORDER BY created_at DESC, id DESC LIMIT 50)",
+    );
+  }
+  private guideSchedule() {
+    return this.ctx.storage.sql.exec<GuideSchedule>(
+      "SELECT next_at, next_index, last_reply_at FROM guide_announcements WHERE id=1",
+    ).one();
+  }
+  private startGuideAnnouncements(now: number) {
+    this.ctx.storage.sql.exec(
+      "UPDATE guide_announcements SET next_at=?, next_index=0 WHERE id=1 AND next_at IS NULL",
+      now + GUIDE_WELCOME_DELAY_MS,
+    );
+  }
+  private stopGuideAnnouncements() {
+    this.ctx.storage.sql.exec(
+      "UPDATE guide_announcements SET next_at=NULL, next_index=0 WHERE id=1 AND next_at IS NOT NULL",
+    );
+  }
+  private publishDueGuideAnnouncement(now: number) {
+    const schedule = this.guideSchedule();
+    if (schedule.next_at === null) {
+      this.startGuideAnnouncements(now);
+      return;
+    }
+    if (schedule.next_at > now) return;
+    if (schedule.last_reply_at !== null && schedule.last_reply_at + GUIDE_REPLY_QUIET_MS > now) {
+      this.ctx.storage.sql.exec(
+        "UPDATE guide_announcements SET next_at=? WHERE id=1",
+        schedule.last_reply_at + GUIDE_REPLY_QUIET_MS,
+      );
+      return;
+    }
+
+    const id = crypto.randomUUID();
+    const message: ChatMessage = {
+      id,
+      clientMessageId: id,
+      senderId: SHOWCASE_GUIDE.id,
+      nickname: SHOWCASE_GUIDE.name,
+      body: GUIDE_ANNOUNCEMENTS[schedule.next_index],
+      createdAt: now,
+    };
+    const nextIndex = schedule.next_index === GUIDE_ANNOUNCEMENTS.length - 1 ? 1 : schedule.next_index + 1;
+    this.ctx.storage.transactionSync(() => {
+      this.storeChat(message);
+      this.ctx.storage.sql.exec(
+        "UPDATE guide_announcements SET next_at=?, next_index=? WHERE id=1",
+        now + GUIDE_ANNOUNCEMENT_INTERVAL_MS,
+        nextIndex,
+      );
+    });
+    this.broadcast({ type: "chat.message", message, announcement: true });
+  }
+  private async scheduleNextAlarm(now: number, preserveEarlier = false) {
+    const existing = preserveEarlier ? await this.ctx.storage.getAlarm() : null;
+    let next: number | null;
+    if (this.enabled && this.connections.size) {
+      next = Math.min(now + 30_000, this.guideSchedule().next_at ?? Infinity);
+    } else {
+      const { oldest } = this.ctx.storage.sql.exec<{ oldest: number | null }>(
+        "SELECT MIN(created_at) AS oldest FROM (SELECT created_at FROM chat UNION ALL SELECT created_at FROM receipts)",
+      ).one();
+      next = oldest === null ? null : Math.max(now + 1_000, oldest + DAY);
+    }
+    if (next !== null && (existing === null || existing > next)) {
+      await this.ctx.storage.setAlarm(next);
+    }
+  }
+  private claimGuideQuestion(visitorId: string, clientMessageId: string) {
+    if (this.muted(visitorId))
+      throw new ShowcaseError(403, "MUTED", "잠시 채팅이 제한되었습니다.");
+    const sql = this.ctx.storage.sql;
+    const message = sql.exec<Pick<ChatRow, "id" | "body" | "created_at">>(
+      "SELECT chat.id, chat.body, chat.created_at FROM receipts JOIN chat ON chat.id=receipts.message_id WHERE receipts.visitor=? AND receipts.client_id=? AND chat.created_at>?",
+      visitorId,
+      clientMessageId,
+      Date.now() - 60_000,
+    ).toArray()[0];
+    const question = message && getGuideQuestion(message.body);
+    if (!question)
+      throw new ShowcaseError(404, "QUESTION_NOT_FOUND", "채팅에 질문을 다시 보내 주세요.");
+    const claim = sql.exec(
+      "INSERT OR IGNORE INTO guide_requests (message_id, created_at) VALUES (?,?) RETURNING message_id",
+      message.id,
+      message.created_at,
+    ).toArray()[0];
+    return claim ? { questionId: message.id, question } : null;
+  }
+  private publishGuideReply(questionId: string, answer: string) {
+    const message = this.ctx.storage.transactionSync(() => {
+      const claim = this.ctx.storage.sql.exec(
+        "UPDATE guide_requests SET answered=1 WHERE message_id=? AND answered=0 AND created_at>? AND EXISTS (SELECT 1 FROM chat WHERE id=?) RETURNING message_id",
+        questionId,
+        Date.now() - 120_000,
+        questionId,
+      ).toArray()[0];
+      if (!claim) return null;
+      const reply: ChatMessage = {
+        id: crypto.randomUUID(),
+        clientMessageId: questionId,
+        senderId: SHOWCASE_GUIDE.id,
+        nickname: SHOWCASE_GUIDE.name,
+        body: answer,
+        createdAt: Date.now(),
+      };
+      this.storeChat(reply);
+      this.ctx.storage.sql.exec(
+        "UPDATE guide_announcements SET last_reply_at=? WHERE id=1",
+        reply.createdAt,
+      );
+      return reply;
+    });
+    if (message) this.broadcast({ type: "chat.message", message });
+  }
   private muted(visitor: string): number {
     return (
       this.ctx.storage.sql
@@ -127,11 +278,12 @@ export class ShowcaseRoom extends DurableObject<Env> {
         .toArray()[0]?.until_at ?? 0
     );
   }
-  private remove(ws: WebSocket) {
+  private remove(ws: WebSocket, replacing = false) {
     const state = this.connections.get(ws);
     if (!state) return;
     this.connections.delete(ws);
     this.dirty.delete(state.player.connectionId);
+    if (!replacing && this.connections.size === 0) this.stopGuideAnnouncements();
     this.broadcast({
       type: "players.patch",
       players: [],
@@ -151,6 +303,18 @@ export class ShowcaseRoom extends DurableObject<Env> {
           recentChat: this.history(),
         });
       if (url.pathname === "/control") return this.control(request);
+      if (request.method === "POST" && (url.pathname === "/guide-chat-context" || url.pathname === "/guide-chat-reply")) {
+        if (!this.enabled)
+          throw new ShowcaseError(409, "ROOM_CLOSED", "지금은 작품 목록으로 관람해 주세요.");
+        const body: unknown = JSON.parse(await readBody(request));
+        if (url.pathname === "/guide-chat-context") {
+          const { visitorId, clientMessageId } = GuideChatContextSchema.parse(body);
+          return Response.json(this.claimGuideQuestion(visitorId, clientMessageId));
+        }
+        const { questionId, answer } = GuideChatReplySchema.parse(body);
+        this.publishGuideReply(questionId, answer);
+        return Response.json({ ok: true });
+      }
       if (
         url.pathname !== "/room" ||
         request.headers.get("Upgrade")?.toLowerCase() !== "websocket"
@@ -181,7 +345,7 @@ export class ShowcaseRoom extends DurableObject<Env> {
         return new Response(null, { status: 101, webSocket: client });
       }
       if (previous) {
-        this.remove(previous[0]);
+        this.remove(previous[0], true);
         previous[0].close(4001, "Opened in another tab");
       }
       const requested = {
@@ -212,6 +376,7 @@ export class ShowcaseRoom extends DurableObject<Env> {
       this.ctx.acceptWebSocket(server);
       this.connections.set(server, state);
       this.persist(server, state);
+      if (this.connections.size === 1) this.startGuideAnnouncements(now);
       this.send(server, {
         type: "room.snapshot",
         selfId: state.player.id,
@@ -225,7 +390,7 @@ export class ShowcaseRoom extends DurableObject<Env> {
         players: [state.player],
         removed: [],
       });
-      await this.ctx.storage.setAlarm(now + 30000);
+      await this.scheduleNextAlarm(now, true);
       return new Response(null, { status: 101, webSocket: client });
     } catch (error) {
       return errorResponse(error);
@@ -389,18 +554,7 @@ export class ShowcaseRoom extends DurableObject<Env> {
             bodyHash,
             now,
           );
-          this.ctx.storage.sql.exec(
-            "INSERT INTO chat VALUES (?,?,?,?,?,?)",
-            created.id,
-            message.clientMessageId,
-            created.senderId,
-            created.nickname,
-            created.body,
-            now,
-          );
-          this.ctx.storage.sql.exec(
-            "DELETE FROM chat WHERE id NOT IN (SELECT id FROM chat ORDER BY created_at DESC, id DESC LIMIT 50)",
-          );
+          this.storeChat(created);
         });
         this.broadcast({ type: "chat.message", message: created });
       }
@@ -444,20 +598,17 @@ export class ShowcaseRoom extends DurableObject<Env> {
       now - DAY,
     );
     this.ctx.storage.sql.exec(
+      "DELETE FROM guide_requests WHERE created_at<=?",
+      now - DAY,
+    );
+    this.ctx.storage.sql.exec(
       "DELETE FROM chat_limits WHERE last_at<=?",
       now - DAY,
     );
     this.ctx.storage.sql.exec("DELETE FROM mutes WHERE until_at<=?", now);
-    if (this.connections.size) await this.ctx.storage.setAlarm(now + 30000);
-    else {
-      const row = this.ctx.storage.sql
-        .exec<{ oldest: number | null }>(
-          "SELECT MIN(created_at) AS oldest FROM receipts",
-        )
-        .toArray()[0];
-      if (row?.oldest)
-        await this.ctx.storage.setAlarm(Math.max(now + 1000, row.oldest + DAY));
-    }
+    if (this.enabled && this.connections.size) this.publishDueGuideAnnouncement(now);
+    else this.stopGuideAnnouncements();
+    await this.scheduleNextAlarm(now);
   }
   private async control(request: Request): Promise<Response> {
     const body = JSON.parse(await readBody(request));
@@ -471,6 +622,7 @@ export class ShowcaseRoom extends DurableObject<Env> {
         });
         for (const ws of this.connections.keys()) ws.close(4005, "Room closed");
         this.connections.clear();
+        this.stopGuideAnnouncements();
       }
       return Response.json({ ok: true });
     }

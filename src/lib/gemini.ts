@@ -166,12 +166,18 @@ export async function callGeminiSingleModel(input: {
   parts: GeminiPart[];
   timeoutMs: number;
   responseMimeType?: "application/json";
+  signal?: AbortSignal;
+  systemInstruction?: string;
+  generationConfig?: {
+    maxOutputTokens?: number;
+  };
 }): Promise<string> {
   const apiKey = process.env.GEMINI_API_KEY;
   if (!apiKey) throw new Error("GEMINI_API_KEY가 설정되지 않았습니다.");
 
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), input.timeoutMs);
+  const signal = input.signal ? AbortSignal.any([input.signal, controller.signal]) : controller.signal;
   try {
     const res = await fetch(
       `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(input.model)}:generateContent`,
@@ -180,11 +186,12 @@ export async function callGeminiSingleModel(input: {
         headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
         body: JSON.stringify({
           contents: [{ parts: input.parts }],
-          ...(input.responseMimeType
-            ? { generationConfig: { responseMimeType: input.responseMimeType } }
-            : {}),
+          ...(input.systemInstruction && { systemInstruction: { parts: [{ text: input.systemInstruction }] } }),
+          ...((input.responseMimeType || input.generationConfig) && {
+            generationConfig: { ...input.generationConfig, responseMimeType: input.responseMimeType },
+          }),
         }),
-        signal: controller.signal,
+        signal,
       },
     );
 
