@@ -1,16 +1,27 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useImperativeHandle, useRef, useState, type Ref } from "react";
+import { getGuideQuestion, GUIDE_MENTION, SHOWCASE_GUIDE } from "../../../shared/showcase/guide";
 import type { ChatMessage } from "../../../shared/showcase/protocol";
 import styles from "./showcase.module.css";
+
+export interface ChatPanelHandle {
+  focusInput(): void;
+  askGuide(): void;
+}
+
 export function ChatPanel({
+  ref,
   messages,
   connected,
+  guidePending,
   onSend,
   onSendAccepted,
   delivery,
 }: {
+  ref?: Ref<ChatPanelHandle>;
   messages: ChatMessage[];
   connected: boolean;
+  guidePending?: boolean;
   onSend(id: string, body: string): boolean;
   onSendAccepted?(): void;
   delivery: Record<string, "sent" | "failed">;
@@ -21,7 +32,9 @@ export function ChatPanel({
   );
   const [notice, setNotice] = useState("");
   const [timedOut, setTimedOut] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(false);
   const list = useRef<HTMLDivElement>(null);
+  const input = useRef<HTMLTextAreaElement>(null);
   const composing = useRef(false);
   const sent =
     pending &&
@@ -39,13 +52,14 @@ export function ChatPanel({
   }, [pending]);
   useEffect(() => {
     list.current?.scrollTo?.({ top: list.current.scrollHeight });
-  }, [messages]);
+  }, [messages, historyOpen]);
   function send() {
     const body = draft.trim();
-    if (!body || !connected || Array.from(body).length > 200) return;
+    if (!body || body === GUIDE_MENTION || !connected || Array.from(body).length > 200) return;
     const id =
       pending?.body === body && !sent ? pending.id : crypto.randomUUID();
     if (onSend(id, body)) {
+      if (getGuideQuestion(body)) setHistoryOpen(true);
       setPending({ id, body });
       setTimedOut(false);
       setNotice("");
@@ -59,14 +73,30 @@ export function ChatPanel({
     delivery[pending.id] !== "failed" &&
     connected,
   );
+  useImperativeHandle(ref, () => ({
+    focusInput() {
+      input.current?.focus({ preventScroll: true });
+    },
+    askGuide() {
+      if (!connected || waiting) return;
+      setDraft((current) =>
+        getGuideQuestion(current) || current.trim() === GUIDE_MENTION
+          ? current
+          : `${GUIDE_MENTION} ${current}`,
+      );
+      setHistoryOpen(true);
+      input.current?.focus();
+    },
+  }), [connected, waiting]);
   return (
-    <section className={styles.chat} aria-label="전시장 전체 채팅">
+    <section className={styles.chat} aria-label="전시장 전체 채팅" data-history-open={historyOpen}>
       <div className={styles.chatHeading}>
         <span className={styles.statusDot} /> <h2>전시장 이야기</h2>
         <span>전체 공개</span>
       </div>
       <div
         ref={list}
+        id="showcase-chat-history"
         className={styles.chatMessages}
         role="log"
         aria-live="polite"
@@ -75,10 +105,10 @@ export function ChatPanel({
         <p className={styles.chatWelcome}>
           작품을 구경하며 인사를 나눠 보세요.
           <br />
-          서로의 첫 도전을 응원해 주세요.
+          명비AI에게 물어보려면 질문 앞에 {GUIDE_MENTION}를 붙여 주세요.
         </p>
         {messages.map((message) => (
-          <div key={message.id} className={styles.chatMessage}>
+          <div key={message.id} className={styles.chatMessage} data-guide={message.senderId === SHOWCASE_GUIDE.id}>
             <div>
               <strong>{message.nickname}</strong>
               <time dateTime={new Date(message.createdAt).toISOString()}>
@@ -99,13 +129,25 @@ export function ChatPanel({
           if (!composing.current && !waiting) send();
         }}
       >
+        <button
+          type="button"
+          className={styles.chatHistoryToggle}
+          aria-label="대화 내역"
+          aria-controls="showcase-chat-history"
+          aria-expanded={historyOpen}
+          onClick={() => setHistoryOpen((open) => !open)}
+        >
+          대화
+        </button>
         <label className={styles.srOnly} htmlFor="showcase-chat">
           전체 채팅 메시지
         </label>
         <textarea
+          ref={input}
           id="showcase-chat"
           value={draft}
           rows={2}
+          enterKeyHint="send"
           placeholder={
             connected
               ? "반가운 인사를 건네 보세요"
@@ -126,27 +168,29 @@ export function ChatPanel({
               !composing.current
             ) {
               e.preventDefault();
-              if (!waiting) send();
+              e.stopPropagation();
+              if (!e.repeat && !waiting) send();
             }
           }}
         />
         <div className={styles.chatSend}>
-          <small>{Array.from(draft).length}/200</small>
+          <small data-limit-exceeded={Array.from(draft).length > 200}>{Array.from(draft).length}/200</small>
           <button
             type="submit"
             disabled={
               !connected ||
               waiting ||
               !draft.trim() ||
+              draft.trim() === GUIDE_MENTION ||
               Array.from(draft).length > 200
             }
           >
             {waiting ? "전송 중" : "보내기"}
           </button>
         </div>
-        {(notice || pending) && (
-          <p role="status" className={styles.smallNotice}>
-            {notice ||
+        {(notice || pending || guidePending) && (
+          <p role="status" className={`${styles.smallNotice} ${styles.chatNotice}`}>
+            {(guidePending && !waiting ? `${SHOWCASE_GUIDE.name}가 답변을 준비하고 있어요.` : notice) ||
               (sent
                 ? "전송했습니다. 새 메시지를 입력해 주세요."
                 : waiting

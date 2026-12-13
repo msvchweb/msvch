@@ -2,13 +2,13 @@ export const WORLD = { width: 1280, height: 960, speed: 160, radius: 12 };
 export const spawnPosition = { x: 640, y: 858 };
 export const BOOTH_FOOTPRINT = { width: 164, height: 136 };
 export const BOOTHS = [
-  { number: 1, x: 240, y: 315 },
-  { number: 2, x: 640, y: 315 },
-  { number: 3, x: 1040, y: 315 },
-  { number: 4, x: 160, y: 640 },
-  { number: 5, x: 480, y: 640 },
-  { number: 6, x: 800, y: 640 },
-  { number: 7, x: 1120, y: 640 },
+  { number: 1, x: 240, y: 315, exhibitor: "이양재 목사" },
+  { number: 2, x: 640, y: 315, exhibitor: "김재락 장로" },
+  { number: 3, x: 1040, y: 315, exhibitor: "하수미 권사" },
+  { number: 4, x: 160, y: 640, exhibitor: "박영호 집사" },
+  { number: 5, x: 480, y: 640, exhibitor: "백진희 집사" },
+  { number: 6, x: 800, y: 640, exhibitor: "이하나 자매" },
+  { number: 7, x: 1120, y: 640, exhibitor: "천현경 자매" },
 ];
 export interface Position {
   x: number;

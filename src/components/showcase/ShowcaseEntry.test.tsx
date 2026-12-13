@@ -4,6 +4,7 @@ import {
   fireEvent,
   render,
   screen,
+  within,
 } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import type { ProjectDetail } from "../../../shared/showcase/protocol";
@@ -25,19 +26,7 @@ vi.mock("@/lib/showcase/realtime-client", () => ({
   connectRoom: () => ({ close() {}, reconnect() {}, send: () => true }),
 }));
 vi.mock("next/dynamic", () => ({
-  default: () =>
-    function Game({
-      onProjectSelect,
-    }: {
-      onProjectSelect(slug: string): void;
-    }) {
-      return (
-        <>
-          <button onClick={() => onProjectSelect("a")}>A 부스</button>
-          <button onClick={() => onProjectSelect("b")}>B 부스</button>
-        </>
-      );
-    },
+  default: () => () => null,
 }));
 vi.mock("./ProjectPanel", () => ({
   ProjectPanel: ({ project }: { project: ProjectDetail }) => (
@@ -67,9 +56,19 @@ afterEach(() => {
   cleanup();
   vi.clearAllMocks();
 });
-function enter() {
+it("shows all seven named booths before their works are published", () => {
+  render(<ShowcaseEntry projects={[]} />);
+  const listings = within(screen.getByRole("list", { name: "준비 중인 작품" }));
+  expect(listings.getAllByRole("listitem").map((item) => item.querySelector("strong")?.textContent)).toEqual([
+    "이양재 목사", "김재락 장로", "하수미 권사", "박영호 집사", "백진희 집사", "이하나 자매", "천현경 자매",
+  ]);
+  expect(listings.queryByRole("link")).not.toBeInTheDocument();
+});
+function openProjectList() {
   render(<ShowcaseEntry projects={projects} />);
   fireEvent.click(screen.getByRole("button", { name: "전시장 입장" }));
+  fireEvent.click(screen.getByRole("button", { name: "작품 목록" }));
+  return within(screen.getByRole("dialog", { name: "전시 중인 작품" }));
 }
 it("keeps the most recent selection when project responses arrive out of order", async () => {
   const resolve: ((value: ProjectDetail) => void)[] = [];
@@ -79,14 +78,14 @@ it("keeps the most recent selection when project responses arrive out of order",
         resolve.push(done as (value: ProjectDetail) => void),
       ),
   );
-  enter();
-  fireEvent.click(screen.getByText("A 부스"));
-  fireEvent.click(screen.getByText("B 부스"));
+  const list = openProjectList();
+  fireEvent.click(list.getByRole("link", { name: /작품 a/ }));
+  fireEvent.click(list.getByRole("link", { name: /작품 b/ }));
   await act(async () => resolve[1](projects[1]));
   await act(async () => resolve[0](projects[0]));
   expect(screen.getByRole("dialog")).toHaveTextContent("작품 b");
 });
-it("does not open a delayed project after leaving the room", async () => {
+it("does not open a delayed project after closing the project list", async () => {
   let resolve!: (value: ProjectDetail) => void;
   vi.mocked(showcaseRequest).mockImplementation(
     () =>
@@ -94,9 +93,9 @@ it("does not open a delayed project after leaving the room", async () => {
         resolve = done as (value: ProjectDetail) => void;
       }),
   );
-  enter();
-  fireEvent.click(screen.getByText("A 부스"));
-  fireEvent.click(screen.getByRole("button", { name: "나가기" }));
+  const list = openProjectList();
+  fireEvent.click(list.getByRole("link", { name: /작품 a/ }));
+  fireEvent.click(list.getByRole("button", { name: "닫기" }));
   await act(async () => resolve(projects[0]));
   expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
 });
@@ -104,10 +103,9 @@ it("opens previously loaded public app links during a service outage", async () 
   vi.mocked(showcaseRequest).mockRejectedValue(
     new ShowcaseApiError("잠시 연결할 수 없습니다", "UNAVAILABLE", 503),
   );
-  enter();
-  fireEvent.click(screen.getByText("A 부스"));
-  expect(await screen.findByRole("dialog")).toHaveTextContent("작품 a");
-  expect(screen.getByRole("link", { name: "웹앱 열기" })).toHaveAttribute(
+  const list = openProjectList();
+  fireEvent.click(list.getByRole("link", { name: /작품 a/ }));
+  expect(await screen.findByRole("link", { name: "웹앱 열기" })).toHaveAttribute(
     "href",
     projects[0].appUrl,
   );
@@ -116,8 +114,8 @@ it("respects an authoritative unpublished response even when cached content exis
   vi.mocked(showcaseRequest).mockRejectedValue(
     new ShowcaseApiError("작품을 찾을 수 없습니다", "NOT_FOUND", 404),
   );
-  enter();
-  fireEvent.click(screen.getByText("A 부스"));
+  const list = openProjectList();
+  fireEvent.click(list.getByRole("link", { name: /작품 a/ }));
   await screen.findByRole("alert");
-  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  expect(screen.queryByRole("link", { name: "웹앱 열기" })).not.toBeInTheDocument();
 });

@@ -8,6 +8,8 @@ import type { Actor } from "../../../shared/showcase/protocol";
 import { ROOM_ID } from "../../../shared/showcase/protocol";
 import {
   CommentInputSchema,
+  GuideChatContextSchema,
+  GuideChatReplySchema,
   ModerationSchema,
   ProjectInputSchema,
   ReactionInputSchema,
@@ -78,6 +80,29 @@ const worker = {
       }
       if (path === "/projects" && method === "GET")
         return json(await data.listProjects());
+      if (path === "/guide-context" && method === "POST") {
+        const visitor = guest(actor);
+        await limit(env, "guide", visitor.guest.visitorId);
+        await limit(env, "guide-ip", visitor.ipHash);
+        return json(await data.listProjects());
+      }
+      if (method === "POST" && (path === "/guide-chat-context" || path === "/guide-chat-reply")) {
+        if (actor.kind !== "system")
+          throw new ShowcaseError(403, "FORBIDDEN", "요청 권한이 없습니다.");
+        const input = path === "/guide-chat-context"
+          ? GuideChatContextSchema.parse(body())
+          : GuideChatReplySchema.parse(body());
+        const response = await room().fetch(`https://internal${path}`, {
+          method: "POST",
+          body: JSON.stringify(input),
+        });
+        if (!response.ok || !("visitorId" in input)) return response;
+        const question = await response.json<{ questionId: string; question: string } | null>();
+        if (!question) return json(null);
+        await limit(env, "guide", input.visitorId);
+        await limit(env, "guide-ip", actor.ipHash);
+        return json({ ...question, projects: await data.listProjects() });
+      }
       const match = path.match(
         /^\/projects\/([a-z0-9-]{1,60})(?:\/(comments|reactions)(?:\/([a-z]+))?)?$/,
       );

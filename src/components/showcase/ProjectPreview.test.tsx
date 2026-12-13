@@ -23,24 +23,28 @@ const project: ProjectDetail = {
 afterEach(cleanup);
 
 it("shows the screenshot, summary and actions without taking focus", () => {
-  const onOpen = vi.fn();
+  const onOpenGuestbook = vi.fn();
   const onClose = vi.fn();
   render(
-    <ProjectPreview project={project} onOpen={onOpen} onClose={onClose} />,
+    <ProjectPreview project={project} onOpenGuestbook={onOpenGuestbook} onClose={onClose} />,
   );
   expect(screen.getByRole("complementary", { name: "작품 미리보기" })).toBeVisible();
   expect(screen.getByRole("heading", { name: project.title })).toBeVisible();
   expect(screen.getByText(project.summary)).toBeVisible();
   expect(screen.getByRole("img", { name: `${project.title} 화면` })).toBeVisible();
   expect(document.body).toHaveFocus();
-  fireEvent.click(screen.getByRole("button", { name: "작품 보기" }));
+  const link = screen.getByRole("link", { name: "작품 보기" });
+  expect(link).toHaveAttribute("href", project.appUrl);
+  expect(link).toHaveAttribute("target", "_blank");
+  expect(link).toHaveAttribute("rel", "noopener noreferrer");
+  fireEvent.click(screen.getByRole("button", { name: "방명록" }));
   fireEvent.click(screen.getByRole("button", { name: "닫기" }));
-  expect(onOpen).toHaveBeenCalledOnce();
+  expect(onOpenGuestbook).toHaveBeenCalledOnce();
   expect(onClose).toHaveBeenCalledOnce();
 });
 
-it("keeps the description and detail button when screenshots are missing or fail to load", () => {
-  const actions = { onOpen: vi.fn(), onClose: vi.fn() };
+it("keeps the description and actions when screenshots are missing or fail to load", () => {
+  const actions = { onOpenGuestbook: vi.fn(), onClose: vi.fn() };
   const { rerender } = render(
     <ProjectPreview project={{ ...project, thumbnailKey: "" }} {...actions} />,
   );
@@ -49,5 +53,6 @@ it("keeps the description and detail button when screenshots are missing or fail
   fireEvent.error(screen.getByRole("img"));
   expect(screen.queryByRole("img")).toBeNull();
   expect(screen.getByText(project.summary)).toBeVisible();
-  expect(screen.getByRole("button", { name: "작품 보기" })).toBeVisible();
+  expect(screen.getByRole("link", { name: "작품 보기" })).toBeVisible();
+  expect(screen.getByRole("button", { name: "방명록" })).toBeVisible();
 });

@@ -8,12 +8,12 @@ import styles from "./showcase.module.css";
 export function ProjectPreview({
   project,
   panelRef,
-  onOpen,
+  onOpenGuestbook,
   onClose,
 }: {
   project: ProjectDetail;
   panelRef?: Ref<HTMLElement>;
-  onOpen(): void;
+  onOpenGuestbook(): void;
   onClose(): void;
 }) {
   const [failedImage, setFailedImage] = useState<string | null>(null);
@@ -42,9 +42,24 @@ export function ProjectPreview({
           />
         )}
         <p className={styles.previewSummary}>{summary}</p>
-        <button className={styles.previewAction} type="button" onClick={onOpen}>
-          작품 보기
-        </button>
+        <div className={styles.previewActions}>
+          <a
+            className={styles.previewAction}
+            href={project.appUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            작품 보기
+          </a>
+          <button
+            className={styles.previewAction}
+            type="button"
+            aria-haspopup="dialog"
+            onClick={onOpenGuestbook}
+          >
+            방명록
+          </button>
+        </div>
       </div>
     </aside>
   );

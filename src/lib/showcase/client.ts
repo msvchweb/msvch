@@ -9,7 +9,7 @@ export class ShowcaseApiError extends Error {
 }
 export async function showcaseRequest<T>(
   path: string,
-  options: { method?: string; body?: unknown; signal?: AbortSignal } = {},
+  options: { method?: string; body?: unknown; signal?: AbortSignal; timeoutMs?: number } = {},
 ): Promise<T> {
   const controller = new AbortController();
   const abort = () => controller.abort(options.signal?.reason);
@@ -20,7 +20,7 @@ export async function showcaseRequest<T>(
       controller.abort(
         new Error("응답이 지연되고 있습니다. 다시 시도해 주세요."),
       ),
-    15000,
+    options.timeoutMs ?? 15000,
   );
   try {
     const response = await fetch(path, {

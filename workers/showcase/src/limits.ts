@@ -4,6 +4,8 @@ export const LIMITS = {
   "ticket-ip": 300,
   comment: 3,
   reaction: 30,
+  guide: 6,
+  "guide-ip": 60,
 } as const;
 export type LimitScope = keyof typeof LIMITS;
 export async function consumeLimit(

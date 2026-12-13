@@ -7,6 +7,9 @@ export const COLORS = {
   gold: "#e2bc65",
   lavender: "#b6a0d7",
   rose: "#d88fae",
+  plum: "#a88ab5",
+  teal: "#63aaa7",
+  cranberry: "#d68b9b",
 } as const;
 export type AvatarColor = keyof typeof COLORS;
 export type Direction = "up" | "down" | "left" | "right";
@@ -67,7 +70,7 @@ export type ServerMessage =
       protocolVersion: number;
     }
   | { type: "players.patch"; players: PlayerState[]; removed: string[] }
-  | { type: "chat.message"; message: ChatMessage }
+  | { type: "chat.message"; message: ChatMessage; announcement?: true }
   | { type: "chat.ack"; id: string; clientMessageId: string }
   | { type: "chat.removed"; id: string }
   | {

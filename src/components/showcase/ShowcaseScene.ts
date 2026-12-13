@@ -1,4 +1,5 @@
 import Phaser from "phaser";
+import { SHOWCASE_GUIDE } from "../../../shared/showcase/guide";
 import {
   BOOTH_FOOTPRINT,
   BOOTHS,
@@ -12,11 +13,11 @@ import {
   type PlayerState,
   type ProjectDetail,
 } from "../../../shared/showcase/protocol";
-import { AVATAR_FRAME, AVATAR_OUTFIT, SCHOOL_ART } from "./visuals";
+import { AVATAR_FRAME, AVATAR_OUTFIT, getAvatarFrame, GUIDE_OUTFIT, SCHOOL_ART } from "./visuals";
+import { getGuidePose } from "./guide-walk";
 import { getNearbyProject } from "./proximity";
 
-const WALK_FRAMES = [1, 0, 2, 0];
-const DIRECTION_ROW = { down: 0, left: 1, right: 1, up: 2 };
+const FOLLOW_CAMERA_MAX_WIDTH = 700;
 const LABEL_FONT = "Geist, Pretendard Variable, sans-serif";
 
 function fitLine(
@@ -35,6 +36,8 @@ function fitLine(
 export interface GameHandlers {
   onMove(message: Extract<ClientMessage, { type: "move" }>): void;
   onProjectSelect(slug: string): void;
+  onOpenChat(): void;
+  onTalkToGuide(): void;
   onNearbyChange(slug: string | null): void;
   onReady(): void;
   onError(): void;
@@ -48,7 +51,7 @@ interface Avatar {
   bubbleFrame: Phaser.GameObjects.Graphics;
   bubbleTimer?: Phaser.Time.TimerEvent;
   sprite: Phaser.GameObjects.Sprite;
-  firstFrame: number;
+  outfit: number;
   facing: PlayerState["direction"];
   x: number;
   y: number;
@@ -68,6 +71,9 @@ export class ShowcaseScene extends Phaser.Scene {
   private nearby: string | null = null;
   private ready = false;
   private followedId = "";
+  private guidePose = getGuidePose(Date.now());
+  private guideSprite!: Phaser.GameObjects.Sprite;
+  private guideShadow!: Phaser.GameObjects.Ellipse;
   constructor(
     private projects: ProjectDetail[],
     private handlers: GameHandlers,
@@ -107,7 +113,7 @@ export class ShowcaseScene extends Phaser.Scene {
         .setOrigin(0.5, 1)
         .setDepth(depth);
       this.desks.set(booth.number, desk);
-      const title = `${String(booth.number).padStart(2, "0")}  ${project?.title ?? "작품 준비 중"}`;
+      const title = `${String(booth.number).padStart(2, "0")}  ${project?.title ?? booth.exhibitor}`;
       const label = this.add
         .text(booth.x, depth, "", {
           fontFamily: LABEL_FONT,
@@ -133,6 +139,9 @@ export class ShowcaseScene extends Phaser.Scene {
           .setInteractive({ useHandCursor: true })
           .on("pointerdown", () => this.handlers.onProjectSelect(project.slug));
     }
+    this.guideShadow = this.add.ellipse(0, 0, 30, 9, 0x482a22, 0.24);
+    this.guideSprite = this.add.sprite(0, 0, "school-avatars").setOrigin(0.5, 1);
+    this.updateGuide(0);
     this.keyboard = this.input.keyboard?.addKeys(
       "W,A,S,D,UP,DOWN,LEFT,RIGHT",
       false,
@@ -140,35 +149,70 @@ export class ShowcaseScene extends Phaser.Scene {
     // Let Phaser receive the key before suppressing browser scrolling.
     this.input.keyboard?.on("keydown", (event: KeyboardEvent) => {
       if (!this.acceptsInput()) return;
-      if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", " "].includes(event.key))
+      if (
+        ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(event.key) ||
+        (event.key === " " && !(event.target instanceof HTMLButtonElement))
+      )
         event.preventDefault();
-      if (event.code === "KeyE" && !event.repeat && !event.ctrlKey && !event.metaKey && !event.altKey && this.nearby)
+      if (event.repeat || event.ctrlKey || event.metaKey || event.altKey) return;
+      if (event.key === "Enter") {
+        const target = event.target;
+        if (
+          event.defaultPrevented || event.shiftKey || event.isComposing ||
+          (target instanceof Element && target.closest("button, a[href], input, textarea, select, [contenteditable]"))
+        ) return;
+        event.preventDefault();
+        this.handlers.onOpenChat();
+        return;
+      }
+      if (event.code !== "KeyE") return;
+      if (this.nearby) {
         this.handlers.onProjectSelect(this.nearby);
+        return;
+      }
+      const self = this.avatars.get(this.selfId);
+      const guide = this.guidePose;
+      if (self && Math.hypot(self.x - guide.x, self.y - guide.y) <= SHOWCASE_GUIDE.talkRadius)
+        this.handlers.onTalkToGuide();
     });
     this.scale.on("resize", this.resize, this);
     this.resize();
     this.ready = true;
     this.handlers.onReady();
   }
+  private screenPoint(worldX: number, worldY: number) {
+    const camera = this.cameras.main;
+    return {
+      x: camera.x + camera.width / 2 + (worldX - camera.midPoint.x) * camera.zoom,
+      y: camera.y + camera.height / 2 + (worldY - camera.midPoint.y) * camera.zoom,
+      zoom: camera.zoom,
+    };
+  }
+  getGuideAnchor() {
+    if (!this.ready) return;
+    const point = this.screenPoint(this.guidePose.x, this.guidePose.y);
+    if (point.x < 22 || point.x > this.scale.width - 22 || point.y < 44 || point.y > this.scale.height) return;
+    return { x: Math.round(point.x), y: Math.round(point.y), zoom: point.zoom };
+  }
   getPreviewAnchor(boothNumber: number) {
     const desk = this.desks.get(boothNumber);
     if (!desk) return;
-    const camera = this.cameras.main;
-    // The center of the camera's view and its zoom locate the desk on the canvas.
-    const x = camera.x + camera.width / 2 + (desk.x - camera.midPoint.x) * camera.zoom;
-    const y = camera.y + camera.height / 2 + (desk.y - camera.midPoint.y) * camera.zoom;
+    const { x, y, zoom } = this.screenPoint(desk.x, desk.y);
     return {
       x: Math.round(x),
       bottom: Math.ceil(y),
-      height: Math.ceil(desk.displayHeight * camera.zoom),
-      maxWidth: Math.floor(420 * camera.zoom),
+      height: Math.ceil(desk.displayHeight * zoom),
+      maxWidth: Math.max(this.scale.width < FOLLOW_CAMERA_MAX_WIDTH ? 250 : 0, Math.floor(420 * zoom)),
     };
   }
   private resize() {
     const camera = this.cameras.main;
-    const mobile = this.scale.width < 700;
+    const mobile = this.scale.width < FOLLOW_CAMERA_MAX_WIDTH;
     if (mobile) {
-      camera.setBounds(0, 0, WORLD.width, WORLD.height).setZoom(1);
+      const widthZoom = this.scale.width / 660;
+      const heightZoom = (this.scale.height - 108) / WORLD.height;
+      const zoom = Phaser.Math.Clamp(Math.max(widthZoom, heightZoom), 0.45, 0.72);
+      camera.setBounds(0, 0, WORLD.width, WORLD.height).setZoom(zoom);
     } else {
       this.followedId = "";
       camera
@@ -197,10 +241,10 @@ export class ShowcaseScene extends Phaser.Scene {
     for (const avatar of this.avatars.values()) this.scaleAvatarLabels(avatar);
   }
   private makeAvatar(player: PlayerState): Avatar {
-    const firstFrame = AVATAR_OUTFIT[player.color] * 9;
+    const outfit = AVATAR_OUTFIT[player.color];
     const shadow = this.add.ellipse(0, 0, 30, 9, 0x482a22, 0.24);
     const sprite = this.add
-      .sprite(0, 0, "school-avatars", firstFrame)
+      .sprite(0, 0, "school-avatars", getAvatarFrame(outfit, "down", false, 0))
       .setOrigin(0.5, 1);
     const color = Phaser.Display.Color.HexStringToColor(
       COLORS[player.color],
@@ -245,7 +289,7 @@ export class ShowcaseScene extends Phaser.Scene {
       bubbleText,
       bubbleFrame,
       sprite,
-      firstFrame,
+      outfit,
       facing: player.direction,
       x: player.x,
       y: player.y,
@@ -274,15 +318,21 @@ export class ShowcaseScene extends Phaser.Scene {
     time: number,
   ) {
     avatar.facing = direction;
-    const step = moving
-      ? WALK_FRAMES[Math.floor(time / 125) % WALK_FRAMES.length]
-      : 0;
-    const frame = avatar.firstFrame + DIRECTION_ROW[direction] * 3 + step;
+    const frame = getAvatarFrame(avatar.outfit, direction, moving, time);
     if (Number(avatar.sprite.frame.name) !== frame) avatar.sprite.setFrame(frame);
     avatar.sprite.setFlipX(direction === "left");
   }
+  private updateGuide(time: number) {
+    this.guidePose = getGuidePose(Date.now());
+    const { x, y, direction, moving } = this.guidePose;
+    const frame = getAvatarFrame(GUIDE_OUTFIT, direction, moving, time);
+    this.guideShadow.setPosition(x, y).setDepth(y);
+    this.guideSprite.setPosition(x, y).setDepth(y).setFlipX(direction === "left");
+    if (Number(this.guideSprite.frame.name) !== frame) this.guideSprite.setFrame(frame);
+  }
   update(time: number, delta: number) {
     if (!this.ready) return;
+    this.updateGuide(time);
     const live = new Set(this.players.map((player) => player.id));
     for (const [id, avatar] of this.avatars)
       if (!live.has(id)) {
@@ -308,7 +358,7 @@ export class ShowcaseScene extends Phaser.Scene {
     }
     const self = this.avatars.get(this.selfId);
     if (!self) return;
-    if (this.scale.width < 700) {
+    if (this.scale.width < FOLLOW_CAMERA_MAX_WIDTH) {
       const camera = this.cameras.main;
       if (this.followedId !== this.selfId) {
         this.followedId = this.selfId;
