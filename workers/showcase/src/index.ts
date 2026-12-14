@@ -1,4 +1,5 @@
 import { ZodError } from "zod";
+import type { GuideChatContext } from "../../../shared/showcase/guide";
 import { authenticateService } from "./auth";
 import { ShowcaseData } from "./data";
 import { consumeLimit } from "./limits";
@@ -97,7 +98,7 @@ const worker = {
           body: JSON.stringify(input),
         });
         if (!response.ok || !("visitorId" in input)) return response;
-        const question = await response.json<{ questionId: string; question: string } | null>();
+        const question = await response.json<GuideChatContext | null>();
         if (!question) return json(null);
         await limit(env, "guide", input.visitorId);
         await limit(env, "guide-ip", actor.ipHash);

@@ -3,7 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import dotenv from "dotenv";
 import { hash, signToken, verifyToken } from "../shared/showcase/crypto";
-import { GUIDE_ANNOUNCEMENTS, SHOWCASE_GUIDE } from "../shared/showcase/guide";
+import { GUIDE_ANNOUNCEMENTS, SHOWCASE_GUIDE, SHOWCASE_PASTOR, type GuideChatContext } from "../shared/showcase/guide";
 import { BOOTH_FOOTPRINT, BOOTHS, WORLD } from "../shared/showcase/map";
 import type { Actor, ChatMessage, ServerMessage } from "../shared/showcase/protocol";
 import { GuestSessionSchema } from "../shared/showcase/schemas";
@@ -404,57 +404,84 @@ test("mobile layout supports entry and chat, and a second tab replaces the first
   }
 });
 
-test("lets a mobile visitor ask the wandering guide in shared chat", async ({ browser }) => {
-  const page = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
-  const observer = await browser.newPage();
-  try {
-    const question = `작품은 어디에 있나요? ${Date.now()}`;
-    const answer = `1번 부스에서 테스트용 작품을 보실 수 있어요. ${Date.now()}`;
-    await page.route("**/api/showcase/guide-chat", async (route) => {
-      const { clientMessageId } = route.request().postDataJSON();
-      const cookie = (await page.context().cookies()).find(({ name }) => name === "showcase_guest");
-      const token = await verifyToken(cookie?.value ?? "", config.SHOWCASE_SESSION_SECRET, "session");
-      const { visitorId } = GuestSessionSchema.parse(token?.guest);
-      const actor: Actor = { kind: "system", ipHash: await hash(visitorId) };
-      const context = await callWorker<{ questionId: string; question: string }>(
-        "POST", "/guide-chat-context", { visitorId, clientMessageId }, actor,
-      );
-      expect(context.question).toBe(question);
-      await callWorker("POST", "/guide-chat-reply", { questionId: context.questionId, answer }, actor);
-      await route.fulfill({ json: { ok: true } });
-    });
-    await enter(observer, "함께 보는 관람객");
-    const routeStart = Math.floor(Date.now() / GUIDE_WALK_INTERVAL) * GUIDE_WALK_INTERVAL;
-    await page.clock.setFixedTime(routeStart + 1000);
-    await enter(page, "안내원 관람객", undefined, "청록색 여성 캐릭터");
-    const session = await page.request.get("/api/showcase/session");
-    expect(await session.json()).toMatchObject({ nickname: "안내원 관람객", color: "teal" });
+for (const speaker of [SHOWCASE_GUIDE, SHOWCASE_PASTOR]) {
+  test(`lets a mobile visitor ask ${speaker.name} in shared chat`, async ({ browser }, testInfo) => {
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+    const observer = await browser.newPage();
+    try {
+      const question = `작품은 어디에 있나요? ${Date.now()}`;
+      const answer = `1번 부스에서 테스트용 작품을 보실 수 있어요. ${Date.now()}`;
+      await page.route("**/api/showcase/guide-chat", async (route) => {
+        const { clientMessageId } = route.request().postDataJSON();
+        const cookie = (await page.context().cookies()).find(({ name }) => name === "showcase_guest");
+        const token = await verifyToken(cookie?.value ?? "", config.SHOWCASE_SESSION_SECRET, "session");
+        const { visitorId } = GuestSessionSchema.parse(token?.guest);
+        const actor: Actor = { kind: "system", ipHash: await hash(visitorId) };
+        const context = await callWorker<GuideChatContext>(
+          "POST", "/guide-chat-context", { visitorId, clientMessageId }, actor,
+        );
+        expect(context.question).toBe(question);
+        expect(context.guideId).toBe(speaker.id);
+        await callWorker("POST", "/guide-chat-reply", { questionId: context.questionId, answer }, actor);
+        await route.fulfill({ json: { ok: true } });
+      });
+      if (speaker === SHOWCASE_PASTOR) await startInFrontOfBooth(observer, 540);
+      await enter(observer, "함께 보는 관람객");
+      if (speaker === SHOWCASE_PASTOR) {
+        const world = observer.getByRole("region", { name: "전시장 조작 화면" });
+        const input = observer.getByLabel("전체 채팅 메시지");
+        await expect(observer.getByRole("button", { name: `${speaker.name}와 대화` })).toBeVisible();
+        await world.focus();
+        await observer.keyboard.press("e");
+        await expect(input).toBeFocused();
+        await expect(input).toHaveValue(`${speaker.mention} `);
+        await input.fill("");
+        await world.focus();
+      }
+      const routeStart = Math.floor(Date.now() / GUIDE_WALK_INTERVAL) * GUIDE_WALK_INTERVAL;
+      await page.clock.setFixedTime(routeStart + 1000);
+      if (speaker === SHOWCASE_PASTOR) await startInFrontOfBooth(page, 430);
+      await enter(page, "안내원 관람객", undefined, "청록색 여성 캐릭터");
+      const session = await page.request.get("/api/showcase/session");
+      expect(await session.json()).toMatchObject({ nickname: "안내원 관람객", color: "teal" });
 
-    const actor = page.getByRole("button", { name: "명비AI와 대화" });
-    await expect(actor).toBeVisible();
-    const initialLeft = await actor.evaluate((button) => button.style.left);
-    await page.clock.setFixedTime(routeStart + 2200);
-    await expect.poll(() => actor.evaluate((button) => button.style.left)).not.toBe(initialLeft);
-    await actor.tap();
-    const chat = page.getByLabel("전체 채팅 메시지");
-    await expect(chat).toBeFocused();
-    await expect(chat).toHaveValue("@명비AI ");
-    await chat.fill(`@명비AI ${question}`);
-    await page.getByRole("button", { name: "보내기", exact: true }).tap();
-    for (const visitor of [page, observer]) {
-      const log = visitor.getByRole("log");
-      await expect(log.getByText(`@명비AI ${question}`, { exact: true })).toBeVisible();
-      const reply = log.getByText(answer, { exact: true });
-      await expect(reply).toBeVisible();
-      await expect(reply.locator("..").getByText("명비AI", { exact: true })).toBeVisible();
+      const actor = page.getByRole("button", { name: `${speaker.name}와 대화` });
+      await expect(actor).toBeVisible();
+      const initialLeft = await actor.evaluate((button) => button.style.left);
+      await page.clock.setFixedTime(routeStart + 2200);
+      if (speaker === SHOWCASE_GUIDE) {
+        await expect.poll(() => actor.evaluate((button) => button.style.left)).not.toBe(initialLeft);
+      } else {
+        const preview = page.getByRole("complementary", { name: "작품 미리보기" });
+        await expect(preview.getByRole("link", { name: "작품 보기" })).toBeVisible();
+        await expect(actor).toBeInViewport();
+        await page.screenshot({ path: testInfo.outputPath("pastor-at-first-booth.png") });
+      }
+      await actor.tap();
+      if (speaker === SHOWCASE_PASTOR)
+        await expect(page.getByRole("complementary", { name: "작품 미리보기" })).toHaveCount(0);
+      const chat = page.getByLabel("전체 채팅 메시지");
+      await expect(chat).toBeFocused();
+      await expect(chat).toHaveValue(`${speaker.mention} `);
+      await chat.fill(`${speaker.mention} ${question}`);
+      await page.getByRole("button", { name: "보내기", exact: true }).tap();
+      for (const visitor of [page, observer]) {
+        const log = visitor.getByRole("log");
+        await expect(log.getByText(`${speaker.mention} ${question}`, { exact: true })).toBeVisible();
+        const reply = log.getByText(answer, { exact: true });
+        await expect(reply).toBeVisible();
+        await expect(reply.locator("..").getByText(speaker.name, { exact: true })).toBeVisible();
+        if (speaker === SHOWCASE_PASTOR)
+          await expect(visitor.locator(`[data-speaker="${speaker.id}"]`)).toHaveText(answer);
+      }
+      await expect(page.getByRole("region", { name: "전시장 조작 화면" })).toBeFocused();
+      await expect(page).toHaveURL(/\/ai-course\/showcase$/);
+      await expect(chat).toHaveValue("");
+    } finally {
+      await Promise.all([page.close(), observer.close()]);
     }
-    await expect(page.getByRole("region", { name: "전시장 조작 화면" })).toBeFocused();
-    await expect(page).toHaveURL(/\/ai-course\/showcase$/);
-    await expect(chat).toHaveValue("");
-  } finally {
-    await Promise.all([page.close(), observer.close()]);
-  }
-});
+  });
+}
 
 for (const mobile of [false, true]) {
   test(`shows a live guide announcement in chat and above the NPC on ${mobile ? "mobile" : "desktop"}`, async ({ browser }, testInfo) => {

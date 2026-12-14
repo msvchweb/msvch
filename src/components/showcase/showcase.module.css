@@ -453,6 +453,12 @@
   visibility: hidden;
 }
 .guideAnnouncement[data-placement] { visibility: visible; }
+.pastorReply {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+}
 .guideAnnouncement::after {
   content: "";
   position: absolute;

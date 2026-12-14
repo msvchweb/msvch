@@ -6,7 +6,9 @@ import {
   screen,
 } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
-import { ChatPanel } from "./ChatPanel";
+import { createRef } from "react";
+import { SHOWCASE_GUIDE, SHOWCASE_PASTOR } from "../../../shared/showcase/guide";
+import { ChatPanel, type ChatPanelHandle } from "./ChatPanel";
 afterEach(() => {
   cleanup();
   vi.useRealTimers();
@@ -98,4 +100,23 @@ it("keeps the input focused when the connection refuses a send", () => {
   expect(release).not.toHaveBeenCalled();
   expect(input).toHaveFocus();
   expect(input).toHaveValue("다시 보낼 메시지");
+});
+
+it("switches AI recipients without losing the draft or sending an empty mention", () => {
+  const ref = createRef<ChatPanelHandle>();
+  const send = vi.fn(() => true);
+  render(<ChatPanel ref={ref} messages={[]} connected onSend={send} delivery={{}} />);
+  const input = screen.getByLabelText("전체 채팅 메시지");
+  act(() => ref.current?.askGuide(SHOWCASE_PASTOR));
+  expect(input).toHaveValue("@목사님 ");
+  expect(input).toHaveFocus();
+  expect(screen.getByText(/전체 공개됩니다/)).toBeVisible();
+  fireEvent.keyDown(input, { key: "Enter" });
+  expect(send).not.toHaveBeenCalled();
+  fireEvent.change(input, { target: { value: "@목사님 안녕하세요" } });
+  act(() => ref.current?.askGuide(SHOWCASE_GUIDE));
+  expect(input).toHaveValue("@명비AI 안녕하세요");
+  act(() => ref.current?.askGuide(SHOWCASE_PASTOR));
+  fireEvent.keyDown(input, { key: "Enter" });
+  expect(send).toHaveBeenCalledWith(expect.any(String), "@목사님 안녕하세요");
 });

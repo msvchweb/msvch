@@ -93,6 +93,26 @@ it("does not generate another reply for an already claimed chat question", async
   expect(callShowcaseWorker).toHaveBeenCalledTimes(1);
 });
 
+it("uses the pastor's public greeting only for a verified pastor mention", async () => {
+  const questionId = crypto.randomUUID();
+  const question = "올해 교회 표어가 궁금해요.";
+  vi.mocked(callShowcaseWorker).mockResolvedValueOnce({
+    guideId: "showcase-pastor", questionId, question, projects: [published],
+  });
+  const answer = "올해 표어는 ‘복음의 열매’입니다.";
+  vi.mocked(callGeminiSingleModel).mockResolvedValueOnce(answer);
+  expect((await ask({ clientMessageId: crypto.randomUUID() })).status).toBe(200);
+  const input = vi.mocked(callGeminiSingleModel).mock.calls[0][0];
+  expect(input.systemInstruction).toContain("이양재 목사 AI");
+  expect(input.systemInstruction).toContain("복음의 열매");
+  expect(input.systemInstruction).toContain("샘플 디지털 명함");
+  expect(input.systemInstruction).toContain("전체 공개");
+  expect(input.parts).toEqual([{ text: JSON.stringify({ question, history: [] }) }]);
+  expect(callShowcaseWorker).toHaveBeenLastCalledWith(expect.objectContaining({
+    path: "/guide-chat-reply", body: { questionId, answer },
+  }));
+});
+
 it("rejects missing guests, other origins, and long questions before calling Gemini", async () => {
   expect((await ask({ guest: false })).status).toBe(401);
   expect((await ask({ requestOrigin: "https://other.example" })).status).toBe(403);

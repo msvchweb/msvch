@@ -4,7 +4,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { BOOTHS, WORLD } from "../../../shared/showcase/map";
-import { getGuideQuestion, SHOWCASE_GUIDE } from "../../../shared/showcase/guide";
+import { parseGuideMention, SHOWCASE_GUIDE, SHOWCASE_PASTOR } from "../../../shared/showcase/guide";
 import { ShowcaseTheme } from "./ShowcaseTheme";
 import { ShowcaseHeader } from "./ShowcaseHeader";
 import {
@@ -145,7 +145,7 @@ function Exhibition({ projects }: { projects: ProjectDetail[] }) {
   const [entered, setEntered] = useState(false);
   const [entryOpen, setEntryOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
-  const [guidePending, setGuidePending] = useState(0);
+  const [guidePending, setGuidePending] = useState<Record<string, string>>({});
   const [listOpen, setListOpen] = useState(false);
   const [selected, setSelected] = useState<{
     project: ProjectDetail;
@@ -167,7 +167,7 @@ function Exhibition({ projects }: { projects: ProjectDetail[] }) {
   const roomPage = useRef<HTMLElement>(null);
   const world = useRef<HTMLDivElement>(null);
   const chatPanel = useRef<ChatPanelHandle>(null);
-  const guideQuestions = useRef(new Set<string>());
+  const guideQuestions = useRef(new Map<string, string>());
   const previewElement = useRef<HTMLElement>(null);
   const connection = useRef<RoomConnection | null>(null);
   const self = useRef("");
@@ -220,8 +220,10 @@ function Exhibition({ projects }: { projects: ProjectDetail[] }) {
     const guideController = new AbortController();
     const signal = guideController.signal;
     function requestGuideReply(clientMessageId: string) {
-      if (!questions.delete(clientMessageId)) return;
-      setGuidePending((pending) => pending + 1);
+      const name = questions.get(clientMessageId);
+      if (!name) return;
+      questions.delete(clientMessageId);
+      setGuidePending((pending) => ({ ...pending, [clientMessageId]: name }));
       void showcaseRequest("/api/showcase/guide-chat", {
         method: "POST",
         body: { clientMessageId },
@@ -231,9 +233,13 @@ function Exhibition({ projects }: { projects: ProjectDetail[] }) {
         if (!signal.aborted)
           setError(failure instanceof ShowcaseApiError
             ? failure.message
-            : "명비AI의 답변이 지연되고 있어요. 잠시 후 다시 물어봐 주세요.");
+            : `${name}의 답변이 지연되고 있어요. 잠시 후 다시 물어봐 주세요.`);
       }).finally(() => {
-        if (!signal.aborted) setGuidePending((pending) => pending - 1);
+        if (!signal.aborted) setGuidePending((pending) => {
+          const next = { ...pending };
+          delete next[clientMessageId];
+          return next;
+        });
       });
     }
     function onEvent(event: ServerMessage) {
@@ -269,7 +275,8 @@ function Exhibition({ projects }: { projects: ProjectDetail[] }) {
             event.message,
           ].slice(-50),
         );
-        if (event.announcement && event.message.senderId === SHOWCASE_GUIDE.id) {
+        if ((event.announcement && event.message.senderId === SHOWCASE_GUIDE.id) ||
+            event.message.senderId === SHOWCASE_PASTOR.id) {
           setGuideAnnouncement(event.message);
         } else {
           setDelivery((previous) => ({
@@ -457,7 +464,7 @@ function Exhibition({ projects }: { projects: ProjectDetail[] }) {
                   setPlayers([]);
                   setPreviewSlug(null);
                   setError("");
-                  setGuidePending(0);
+                  setGuidePending({});
                 }}
               >
                 나가기
@@ -518,7 +525,11 @@ function Exhibition({ projects }: { projects: ProjectDetail[] }) {
                   }}
                   onProjectSelect={setPreviewSlug}
                   onOpenChat={() => chatPanel.current?.focusInput()}
-                  onTalkToGuide={() => chatPanel.current?.askGuide()}
+                  onTalkToGuide={(guide) => {
+                    if (guide.id === SHOWCASE_PASTOR.id && previewBooth?.number === 1)
+                      setPreviewSlug(null);
+                    chatPanel.current?.askGuide(guide);
+                  }}
                   onNearbyChange={setPreviewSlug}
                   onError={() => setGameError(true)}
                 />
@@ -545,7 +556,7 @@ function Exhibition({ projects }: { projects: ProjectDetail[] }) {
                 ref={chatPanel}
                 messages={messages}
                 connected={status === "connected"}
-                guidePending={guidePending > 0}
+                guidePending={Object.values(guidePending).at(-1)}
                 delivery={delivery}
                 onSendAccepted={focusWorld}
                 onSend={(id, body) => {
@@ -560,7 +571,8 @@ function Exhibition({ projects }: { projects: ProjectDetail[] }) {
                       clientMessageId: id,
                       body,
                     }) ?? false;
-                  if (accepted && getGuideQuestion(body)) guideQuestions.current.add(id);
+                  const mention = parseGuideMention(body);
+                  if (accepted && mention?.question) guideQuestions.current.set(id, mention.guide.name);
                   return accepted;
                 }}
               />
