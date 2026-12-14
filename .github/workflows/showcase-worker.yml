@@ -1,0 +1,83 @@
+name: Showcase Worker
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - ".github/workflows/showcase-worker.yml"
+      - "shared/showcase/**"
+      - "workers/showcase/**"
+  push:
+    branches: [main]
+    paths:
+      - "shared/showcase/**"
+      - "!shared/showcase/**/*.test.ts"
+      - "workers/showcase/src/**"
+      - "workers/showcase/package*.json"
+      - "workers/showcase/wrangler.jsonc"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: showcase-worker-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  WRANGLER_SEND_METRICS: "false"
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Install Worker dependencies
+        run: |
+          npm ci --prefix workers/showcase --no-audit --no-fund
+          # Shared schemas import zod from outside the Worker directory.
+          ln -s ../workers/showcase/node_modules shared/node_modules
+      - run: npm --prefix workers/showcase run typecheck
+      - run: npm --prefix workers/showcase test
+      - run: npm --prefix workers/showcase run build
+
+  deploy:
+    needs: verify
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: showcase-worker
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Install Worker dependencies
+        run: |
+          npm ci --prefix workers/showcase --no-audit --no-fund
+          ln -s ../workers/showcase/node_modules shared/node_modules
+      - name: Deploy msvch-showcase
+        working-directory: workers/showcase
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          if [[ -z "$CLOUDFLARE_API_TOKEN" ]]; then
+            echo "::error::Set CLOUDFLARE_API_TOKEN in the showcase-worker environment."
+            exit 1
+          fi
+          ./node_modules/.bin/wrangler deploy --keep-vars --message "msvch main $GITHUB_SHA"
+      - name: Check production health
+        shell: bash
+        run: |
+          curl --fail --silent --show-error --retry 5 --retry-all-errors --max-time 15 \
+            https://msvch-showcase.msvchphoto.workers.dev/health | jq -e '.ok == true'
