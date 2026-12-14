@@ -59,7 +59,15 @@ node workers/showcase/scripts/load.mjs 60
 
 브라우저 테스트는 로컬 Worker에 `local-demo` 작품 하나를 생성/갱신한다. 운영 주소는 거부한다. 부하 스크립트도 로컬만 허용하며 30개 서로 다른 익명 세션이 4Hz 이동, 15초 간격 채팅, heartbeat를 수행한다. 최대 7200초를 지정할 수 있다. 로그에는 입장권·쿠키·서명키를 기록하지 않는다. Playwright trace에는 일회성 입장권이 포함될 수 있으므로 공개하지 않는다.
 
-## 운영 배포 순서
+## 전시장 채팅 서버 자동 배포
+
+[Showcase Worker](../../.github/workflows/showcase-worker.yml)는 PR에서 타입 검사, Worker 테스트, 빌드를 실행한다. `main`에 Worker 소스, 의존성, Wrangler 설정 또는 전시장 공용 코드 변경이 들어오면 검증 후 `msvch-showcase`에 배포하고 `/health` 응답을 확인한다. 화면만 바뀌면 Worker는 재배포하지 않는다.
+
+- GitHub의 `showcase-worker` 환경은 `main` 브랜치만 허용한다. 이 환경의 `CLOUDFLARE_API_TOKEN`에 기존 Worker 편집 권한이 있는 배포용 토큰을 등록한다. 계정과 대상은 `wrangler.jsonc`에 지정되어 있다.
+- 처음 연결하거나 토큰을 교체한 후에는 GitHub Actions에서 **Showcase Worker → Run workflow → main**을 실행한다. Cloudflare 배포 메시지에 포함된 커밋 SHA로 반영한 버전을 확인한다.
+- 운영 D1 마이그레이션, Worker의 기존 서명 키 변경, Vercel 배포는 이 워크플로에서 실행하지 않는다.
+
+## 운영 환경 최초 구성
 
 이 문서는 배포 절차이며, 운영 리소스 생성·유료 플랜 전환·배포 완료를 의미하지 않는다.
 
