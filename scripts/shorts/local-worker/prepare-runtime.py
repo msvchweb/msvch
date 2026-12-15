@@ -55,12 +55,22 @@ def copy_python(destination):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("target", type=Path)
+    parser.add_argument("--cublas", type=Path, help="Isolated nvidia-cublas-cu12 wheel installation")
     for name in ("node", "ffmpeg", "ffprobe", "hyperframes", "chrome", "model", "font", "gsap", "notices"):
         parser.add_argument("--" + name, required=True, type=Path)
     args = parser.parse_args()
     output = args.target.resolve()
     output.mkdir(parents=True, exist_ok=False)
     versions = copy_python(output / "python")
+    if args.cublas:
+        dist = next(d for d in metadata.distributions(path=[str(args.cublas)])
+                    if d.metadata["Name"].lower().replace("_", "-") == "nvidia-cublas-cu12")
+        cuda = output / "cuda"
+        cuda.mkdir()
+        for name in ("cublas64_12.dll", "cublasLt64_12.dll"):
+            shutil.copy2(args.cublas / "nvidia" / "cublas" / "bin" / name, cuda)
+        license_file = next(f for f in dist.files if f.name.lower() == "license.txt")
+        shutil.copy2(dist.locate_file(license_file), cuda / f"cuBLAS-{dist.version}-License.txt")
     for name, source in {
         "node.exe": args.node, "ffmpeg.exe": args.ffmpeg, "ffprobe.exe": args.ffprobe,
         "font.ttf": args.font, "gsap.min.js": args.gsap, "THIRD-PARTY-NOTICES.txt": args.notices,

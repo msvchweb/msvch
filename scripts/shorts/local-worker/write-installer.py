@@ -11,7 +11,7 @@ archive = temporary / "payload.zip"
 pending = temporary / "setup.exe"
 file_names = (
     "worker.mjs", "youtube.mjs", "selection.mjs", "composition.mjs", "media.mjs", "check.mjs",
-    "transcribe.py", "credential.ps1", "launch.vbs",
+    "transcribe.py", "credential.ps1", "launch.vbs", "speech.mjs", "sample-ko.wav",
 )
 with ZipFile(archive, "x", compression=ZIP_DEFLATED, compresslevel=1) as payload:
     for name in file_names:
@@ -21,6 +21,10 @@ with ZipFile(archive, "x", compression=ZIP_DEFLATED, compresslevel=1) as payload
     manifest = []
     for path in sorted(kit.rglob("*")):
         if not path.is_file():
+            continue
+        if path.suffix.lower() in {".log", ".dpapi"} or path.name.lower() in {
+            "settings.json", "source.wav", "original.mp4", "transcript.json",
+        }:
             continue
         relative = "runtime/" + path.relative_to(kit).as_posix()
         with path.open("rb") as stream:

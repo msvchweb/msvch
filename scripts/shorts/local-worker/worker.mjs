@@ -3,9 +3,11 @@ import { openAsBlob } from "node:fs";
 import { access, mkdir, readFile, rename, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
-import { ffmpeg, python, model, root, tool, toolsReady, renderClip } from "./media.mjs";
+import { ffmpeg, model, root, tool, toolsReady, renderClip } from "./media.mjs";
 import { MODEL, normalizeWords, selectClips } from "./selection.mjs";
 import { downloadYoutube } from "./youtube.mjs";
+import { transcribe } from "./speech.mjs";
+import { createServer } from "node:net";
 
 const state = process.env.SHORTS_PC_STATE ?? join(process.env.LOCALAPPDATA ?? root, "MsvchShorts");
 const settings = JSON.parse(await readFile(join(state, "settings.json"), "utf8").then((s) => s.replace(/^\uFEFF/, "")));
@@ -34,19 +36,23 @@ async function produce(job, token, key) {
   const controller = new AbortController();
   const { signal } = controller;
   const identity = { attemptId: job.attemptId, lease: job.lease };
-  let outage = 0;
+  // Server leases last two minutes. Stop locally before a disconnected job can be reclaimed.
+  const leaseTimer = setTimeout(() => controller.abort(), 110000);
   let pulseBusy = false;
   const pulse = setInterval(async () => {
     if (pulseBusy) return;
     pulseBusy = true;
     try {
       await request("heartbeat", identity, token, signal);
-      outage = 0;
+      leaseTimer.refresh();
     } catch (error) {
-      if (error.message === "lease_lost" || ++outage >= 3) controller.abort();
+      if (["lease_lost", "device_unauthorized"].includes(error.message)) controller.abort();
     } finally { pulseBusy = false; }
   }, 25000);
-  const stage = (stage) => request("stage", { ...identity, stage }, token, signal);
+  const stage = (stage) => {
+    console.log(new Date().toISOString(), job.attemptId, stage);
+    return request("stage", { ...identity, stage }, token, signal);
+  };
   let completing = false;
   try {
     const jobDir = join(state, "work", job.jobId);
@@ -63,7 +69,8 @@ async function produce(job, token, key) {
       const audio = join(renderDir, "source.wav");
       await tool(ffmpeg, ["-y", "-v", "error", "-i", source, "-vn", "-ac", "1", "-ar", "16000", audio], signal);
       const temporary = join(renderDir, "transcript.json");
-      await tool(python, [join(root, "transcribe.py"), audio, temporary, model], signal);
+      await transcribe(audio, temporary, signal, settings.speechMode);
+      if (signal.aborted) throw new Error("work_stopped");
       await rename(temporary, transcript);
     }
     const words = normalizeWords(JSON.parse(await readFile(transcript, "utf8")));
@@ -96,10 +103,13 @@ async function produce(job, token, key) {
   } catch (error) {
     const reason = typeof error.message === "string" && /^[a-z0-9_]{1,80}$/.test(error.message)
       ? error.message : "processing_failed";
-    console.error(reason);
+    console.error(new Date().toISOString(), reason);
     if ((!completing || reason === "clip_upload_unverified") && !signal.aborted && reason !== "lease_lost")
       await request("fail", { ...identity, reason }, token).catch(() => {});
-  } finally { clearInterval(pulse); }
+  } finally {
+    clearInterval(pulse);
+    clearTimeout(leaseTimer);
+  }
 }
 
 if (process.argv[2] === "register") {
@@ -108,6 +118,14 @@ if (process.argv[2] === "register") {
   const { token } = await request("pair", { code });
   process.stdout.write(token);
 } else {
+  if (process.platform === "win32") {
+    const lock = createServer(socket => socket.destroy());
+    lock.on("error", error => {
+      if (error.code === "EADDRINUSE") process.exit(0);
+      throw error;
+    });
+    await new Promise(done => lock.listen("\\\\.\\pipe\\MsvchShortsWorker", done));
+  }
   const token = await credential("device");
   const key = await credential("openai");
   await toolsReady();
@@ -117,7 +135,13 @@ if (process.argv[2] === "register") {
     try {
       const { job } = await request("claim", {}, token);
       if (job) await produce(job, token, key);
-    } catch (error) { console.error(error.message === "device_unauthorized" ? "기기 연결 필요" : "서버 연결 대기"); }
+    } catch (error) {
+      if (error.message === "device_unauthorized") {
+        console.error(new Date().toISOString(), "기기 연결 필요");
+        process.exit(1);
+      }
+      console.error(new Date().toISOString(), "서버 연결 대기");
+    }
     await wait(20000);
   }
 }

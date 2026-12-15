@@ -22,7 +22,7 @@ $stage = Join-Path $parent ('msvch-package-' + [Guid]::NewGuid().ToString('N'))
 [void][IO.Directory]::CreateDirectory($stage)
 $stub = Join-Path $stage 'stub.exe'
 try {
-  & $compiler /nologo /target:winexe /platform:x64 /out:$stub /reference:System.Windows.Forms.dll /reference:System.IO.Compression.dll /reference:System.IO.Compression.FileSystem.dll (Join-Path $PSScriptRoot 'Setup.cs')
+  & $compiler /nologo /codepage:65001 /target:winexe /platform:x64 /out:$stub /reference:System.Windows.Forms.dll /reference:System.IO.Compression.dll /reference:System.IO.Compression.FileSystem.dll (Join-Path $PSScriptRoot 'Setup.cs')
   if ($LASTEXITCODE -ne 0) { throw 'Setup launcher compilation failed.' }
   & python (Join-Path $PSScriptRoot 'write-installer.py') $PSScriptRoot $kit $stub $stage $target $Version
   if ($LASTEXITCODE -ne 0) { throw 'Setup archive build failed.' }

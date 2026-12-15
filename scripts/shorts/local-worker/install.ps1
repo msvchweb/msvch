@@ -34,13 +34,15 @@ $key = Add-Field 118
 $key.UseSystemPasswordChar = $true
 Add-Label '홈페이지에서 선택한 설교 영상을 YouTube에서 가져옵니다.' 159
 $button = [Windows.Forms.Button]::new()
-$button.Text = '연결하고 설치'
+$button.Text = 'PC 사전 점검'
+$code.Enabled = $key.Enabled = $false
 $button.SetBounds(350, 191, 154, 32)
 $form.AcceptButton = $button
 $form.Controls.Add($button)
 $status = [Windows.Forms.Label]::new()
 $status.SetBounds(24, 191, 310, 36)
 $form.Controls.Add($status)
+$status.Text = '등록 정보 없이 먼저 점검하세요.'
 
 function Write-Protected([string]$Name, [string]$Value, [string]$Folder) {
   $clear = [Text.Encoding]::UTF8.GetBytes($Value)
@@ -53,6 +55,28 @@ function Write-Protected([string]$Name, [string]$Value, [string]$Folder) {
 }
 
 $button.Add_Click({
+  if (-not $code.Enabled) {
+    $form.Enabled = $false
+    $status.Text = '한국어 전사와 렌더링 점검 중…'
+    $form.Refresh()
+    try {
+      $env:SHORTS_PC_STATE = $PSScriptRoot
+      $checkLog = Join-Path $shortsInstallRoot 'check.log'
+      $device = & (Join-Path $PSScriptRoot 'runtime\node.exe') (Join-Path $PSScriptRoot 'check.mjs') (Join-Path $PSScriptRoot 'check') auto $checkLog
+      if ($LASTEXITCODE -ne 0 -or $device -notin 'cpu','cuda') { throw "점검 실패. 로그를 확인하세요. $checkLog" }
+      $script:checkedDevice = $device
+      $status.Text = "점검 통과 ($device) · 등록 정보 입력"
+      if ($device -eq 'cpu') {
+        [Windows.Forms.MessageBox]::Show($form, "GPU 전사 시험이 실패해 CPU를 사용합니다. 자세한 내용은 $checkLog 에서 확인하세요.", 'CPU 전사') | Out-Null
+      }
+      $button.Text = '연결하고 설치'
+      $code.Enabled = $key.Enabled = $true
+    } catch {
+      $status.Text = 'PC 점검 실패'
+      [Windows.Forms.MessageBox]::Show($form, $_.Exception.Message, '쇼츠 점검') | Out-Null
+    } finally { $form.Enabled = $true }
+    return
+  }
   if ($code.Text.Trim() -notmatch '^[a-fA-F0-9]{12}$' -or $key.Text.Trim() -notmatch '^sk-[A-Za-z0-9_-]+$') {
     $status.Text = '등록 코드와 OpenAI 키를 확인하세요.'
     return
@@ -68,37 +92,47 @@ $button.Add_Click({
     [void][IO.Directory]::CreateDirectory($installApp)
     Move-Item -LiteralPath $runtimeSource -Destination $runtimeTarget
     Get-ChildItem -LiteralPath $PSScriptRoot -File |
-      Where-Object { $_.Extension -in '.mjs','.py','.ps1','.vbs','.txt' } |
+      Where-Object { $_.Extension -in '.mjs','.py','.ps1','.vbs','.txt','.wav' } |
       Copy-Item -Destination $installApp
 
     $env:SHORTS_PC_STATE = $installApp
-    $settings = @{ site = 'https://msvch.org' } | ConvertTo-Json
+    $settings = @{ site = 'https://msvch.org'; speechMode = 'auto'; checkedDevice = $script:checkedDevice } | ConvertTo-Json
     [IO.File]::WriteAllText((Join-Path $installApp 'settings.json'), $settings, [Text.UTF8Encoding]::new($false))
-    Write-Protected 'openai' $key.Text.Trim() $installApp
     $node = Join-Path $runtimeTarget 'node.exe'
-    & $node (Join-Path $installApp 'check.mjs') (Join-Path $shortsInstallRoot 'check')
-    if ($LASTEXITCODE -ne 0) { throw '전사·렌더링 점검에 실패했습니다.' }
+    Write-Protected 'openai' $key.Text.Trim() $installApp
+    & $node (Join-Path $installApp 'check.mjs') --api
+    if ($LASTEXITCODE -ne 0) { throw 'OpenAI 키와 모델 사용 권한을 확인하세요.' }
     $token = & $node (Join-Path $installApp 'worker.mjs') register $code.Text.Trim().ToUpperInvariant()
-    if ($LASTEXITCODE -ne 0 -or $token -notmatch '^[a-f0-9]{64}$') { throw '홈페이지 기기 연결에 실패했습니다.' }
+    if ($LASTEXITCODE -ne 0 -or $token -notmatch '^[a-f0-9]{64}$') { throw '연결 실패. 새 등록 코드를 발급받아 다시 시도하세요.' }
     Write-Protected 'device' $token $installApp
 
     $startup = [Environment]::GetFolderPath([Environment+SpecialFolder]::Startup)
-    $link = (New-Object -ComObject WScript.Shell).CreateShortcut((Join-Path $startup 'MsvchShorts.lnk'))
+    $linkPath = Join-Path $startup 'MsvchShorts.lnk'
+    $oldLink = if (Test-Path -LiteralPath $linkPath) { [IO.File]::ReadAllBytes($linkPath) }
+    $link = (New-Object -ComObject WScript.Shell).CreateShortcut($linkPath)
     $link.TargetPath = Join-Path $env:WINDIR 'System32\wscript.exe'
     $link.Arguments = '"' + (Join-Path $installApp 'launch.vbs') + '"'
     $link.WorkingDirectory = $installApp
-    $link.Save()
-    Start-Process -FilePath $link.TargetPath -ArgumentList $link.Arguments -WindowStyle Hidden
+    try {
+      $link.Save()
+      Start-Process -FilePath $link.TargetPath -ArgumentList $link.Arguments -WindowStyle Hidden
+    } catch {
+      if ($oldLink) { [IO.File]::WriteAllBytes($linkPath, $oldLink) }
+      elseif (Test-Path -LiteralPath $linkPath) { Remove-Item -LiteralPath $linkPath }
+      throw
+    }
+    [Windows.Forms.MessageBox]::Show($form, "설치 완료 ($script:checkedDevice) · 로그 위치 $installApp\worker.log", '쇼츠 설치') | Out-Null
     $form.Close()
   } catch {
     $status.Text = '설치 실패. 등록 코드·도구 점검을 확인하세요.'
     [Windows.Forms.MessageBox]::Show($form, $_.Exception.Message, '쇼츠 설치 오류') | Out-Null
     if ($installApp -and (Test-Path -LiteralPath $runtimeTarget) -and -not (Test-Path -LiteralPath $runtimeSource)) {
       Move-Item -LiteralPath $runtimeTarget -Destination $runtimeSource -ErrorAction SilentlyContinue
+      Remove-Item -LiteralPath (Join-Path $installApp 'openai.dpapi') -ErrorAction SilentlyContinue
     }
   } finally {
-    $key.Clear()
     $form.Enabled = $true
   }
 })
 [void]$form.ShowDialog()
+$key.Clear()

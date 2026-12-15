@@ -25,6 +25,10 @@ internal static class Setup {
                 if (archiveLength <= 0 || archiveLength >= file.Length - 16) throw new InvalidDataException();
                 string setupRoot = verify ? Path.GetTempPath() : Path.Combine(
                     Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MsvchShorts");
+                if (!Environment.Is64BitOperatingSystem) throw new PlatformNotSupportedException("Windows x64 required.");
+                var disk = new DriveInfo(Path.GetPathRoot(setupRoot));
+                if (disk.AvailableFreeSpace < archiveLength)
+                    throw new IOException("설치 파일을 풀 공간이 부족합니다.");
                 temporary = Path.Combine(setupRoot, "msvch-shorts-setup-" + Guid.NewGuid().ToString("N"));
                 Directory.CreateDirectory(temporary);
                 var zipPath = Path.Combine(temporary, "payload.zip");
@@ -39,9 +43,17 @@ internal static class Setup {
                     }
                 }
                 string extracted = Path.Combine(temporary, "app");
+                using (var archive = ZipFile.OpenRead(zipPath)) {
+                    long required = 0;
+                    foreach (var entry in archive.Entries) required += entry.Length;
+                    if (disk.AvailableFreeSpace < required)
+                        throw new IOException("설치 공간이 부족합니다.");
+                    if (!verify && disk.AvailableFreeSpace - required + archiveLength < 5L * 1024 * 1024 * 1024)
+                        MessageBox.Show("설치 후 남는 공간이 5GB 미만입니다. 긴 설교를 제작하기 전 공간을 확보하세요.");
+                }
                 ZipFile.ExtractToDirectory(zipPath, extracted);
                 File.Delete(zipPath);
-                foreach (string path in new[] { "install.ps1", "worker.mjs", "runtime\\node.exe",
+                foreach (string path in new[] { "install.ps1", "worker.mjs", "speech.mjs", "sample-ko.wav", "runtime\\node.exe",
                          "runtime\\ffmpeg.exe", "runtime\\whisper-medium\\model.bin" }) {
                     if (!File.Exists(Path.Combine(extracted, path))) throw new FileNotFoundException(path);
                 }

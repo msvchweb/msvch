@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import { mkdir, copyFile, writeFile, stat } from "node:fs/promises";
-import { delimiter, join, resolve, dirname } from "node:path";
+import { basename, delimiter, join, resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { composition } from "./composition.mjs";
 
@@ -20,24 +20,44 @@ export function toolsReady() {
   return Promise.all([ffmpeg, ffprobe, python, join(model, "model.bin"), hyperframes, chrome, font, gsap].map((path) => stat(path)));
 }
 
-export function tool(exe, args, signal, timeoutMs = 2400000) {
+export function tool(exe, args, signal, timeoutMs = 2400000, onProgress) {
   return new Promise((resolve, reject) => {
     if (signal?.aborted) return reject(new Error("work_stopped"));
+    const started = Date.now();
+    const report = status => {
+      // Never emit arguments, stdout or stderr: credentials can pass through these pipes.
+      if (signal) console.error(new Date().toISOString(), basename(exe), status, Date.now() - started, "ms");
+    };
+    report("start");
     const processEnv = { ...process.env,
       PATH: dirname(ffmpeg) + delimiter + (process.env.PATH ?? ""),
       PRODUCER_HEADLESS_SHELL_PATH: chrome,
       HYPERFRAMES_CONFIG_DIR: process.env.HYPERFRAMES_CONFIG_DIR ?? join(stateFolder, "hyperframes", "config"),
       HYPERFRAMES_CACHE_DIR: process.env.HYPERFRAMES_CACHE_DIR ?? join(stateFolder, "hyperframes", "cache"),
       HYPERFRAMES_NO_TELEMETRY: "1",
-      PYTHONUTF8: "1" };
+      PYTHONDONTWRITEBYTECODE: "1", PYTHONUTF8: "1" };
     const child = spawn(exe, args, { windowsHide: true, env: processEnv,
+      cwd: exe === process.execPath ? stateFolder : undefined,
       detached: process.platform !== "win32", stdio: ["ignore", "pipe", "pipe"] });
     let output = "";
     let diagnostic = "";
     let stopped;
-    child.stdout.on("data", (part) => { output = (output + part).slice(-1000000); });
+    let pending = "";
+    child.stdout.on("data", (part) => {
+      output = (output + part).slice(-1000000);
+      if (!onProgress) return;
+      const lines = (pending + part).split(/\r?\n/);
+      pending = lines.pop().slice(-100);
+      for (const line of lines) {
+        if (/^(loaded|progress \d+)$/.test(line)) {
+          idle.refresh();
+          onProgress(line);
+        }
+      }
+    });
     child.stderr.on("data", (part) => { diagnostic = (diagnostic + part).slice(-4000); });
     const stop = (reason) => {
+      if (stopped) return;
       stopped = reason;
       if (!child.pid) return;
       if (process.platform === "win32") {
@@ -50,14 +70,17 @@ export function tool(exe, args, signal, timeoutMs = 2400000) {
     };
     const abort = () => stop("work_stopped");
     const timer = setTimeout(() => stop("tool_timeout"), timeoutMs);
+    const idle = onProgress && setTimeout(() => stop("transcription_stalled"), 15 * 60000);
     signal?.addEventListener("abort", abort, { once: true });
     const cleanup = () => {
       clearTimeout(timer);
+      clearTimeout(idle);
       signal?.removeEventListener("abort", abort);
     };
-    child.once("error", () => { cleanup(); reject(new Error("tool_unavailable")); });
+    child.once("error", () => { cleanup(); report("tool_unavailable"); reject(new Error("tool_unavailable")); });
     child.once("close", (code) => {
       cleanup();
+      report(stopped ?? (code === 0 ? "done" : "tool_failed"));
       if (stopped || code !== 0) {
         const error = new Error(stopped ?? "tool_failed");
         error.diagnostic = diagnostic;
