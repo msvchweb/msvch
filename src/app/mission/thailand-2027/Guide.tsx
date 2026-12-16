@@ -11,6 +11,7 @@ const plans=["찬양과 기도 · 내가 주인 삼은","사도행전 1~3장 읽
 const prep=["여권 유효기간과 항공권 영문명 대조","개인 짐과 상비품 준비","집결 시각 및 차량 확인","사도행전 1~3장 읽기"];
 export default function Guide({info,member,uid}:{info:Info;member:Member;uid:string}){
  const days=info.days;
+ const guest=uid==='guest';
  const [tab,setTab]=useState(0),[offset,setOffset]=useState<number|null>(null);
  const [selected,pick]=useState<number|null>(null),[chapter,read]=useState(-1);
  const [size,resize]=useState(17),[checks,setChecks]=useState<string[]>([]);
@@ -27,7 +28,7 @@ export default function Guide({info,member,uid}:{info:Info;member:Member;uid:str
  const [label,place,...items]=days[date];
  if(date>0&&date<5)items.unshift("07:00|기상 · 아침예배 · 짐 정리","08:00|아침 식사");
  const go=(n:number,c=-1)=>{setTab(n);read(c);pick(null);show(false);window.scrollTo(0,0)};
- const personal=[...prep,...tasks.filter((_,i)=>info.teams[i].includes(member.name))];
+ const personal=[...prep,...tasks.filter((_,i)=>!guest && info.teams[i].includes(member.name))];
  function check(t:string){const next=checks.includes(t)?checks.filter(v=>v!==t):[...checks,t];
    try{localStorage.setItem(key,JSON.stringify(next));setChecks(next)}catch{warn("저장하지 못했습니다. 브라우저 설정을 확인하세요.")}}
  const progress=personal.filter(v=>checks.includes(v)).length;
@@ -41,7 +42,7 @@ export default function Guide({info,member,uid}:{info:Info;member:Member;uid:str
  <h1>{tab?menus[tab]:"태국 단기선교"}</h1>
  <div className={s.row}><span>2027. 2. 14 — 19　·　치앙마이</span><strong>{status}</strong></div></header>
  {alert&&<section><h2>비상연락</h2><p>핸드북 원고 기준 · 번호 확인 필요</p>
- {info.chapters[0].split("현지 교회 및 사역자 연락처").pop()?.split("\n").map((v,i)=><div key={i}>{v}</div>)}
+ {!guest&&info.chapters[0].split("현지 교회 및 사역자 연락처").pop()?.split("\n").map((v,i)=><div key={i}>{v}</div>)}
  <p>주태국 대사관　+66-2-481-6000<br/>24시간 긴급전화　+66-81-914-5803<br/>영사안전콜센터　+82-2-3210-0404</p><button onClick={()=>show(false)}>닫기</button></section>}
  <nav>{menus.map((m,i)=><button key={m} aria-current={i===tab?"page":undefined} onClick={()=>go(i)}>{m}</button>)}</nav>
  {tab===0&&<>
@@ -52,10 +53,11 @@ export default function Guide({info,member,uid}:{info:Info;member:Member;uid:str
  {tab===2&&<section><small>이 기기에 저장　·　{progress} / {personal.length}</small><h2>개인·담당 사역 준비</h2>{personal.map(t=><label key={t}><input type="checkbox" checked={checks.includes(t)} onChange={()=>check(t)}/>{t}</label>)}<p role="status">{warning}</p>
  <h3>학생 출국 서류 · 확인 중</h3><p>부모님 미동행 또는 한 분 동행 여부에 따라 동의서와 가족관계 증빙, 여권 사본의 필요 여부를 담당자와 확인해 주세요. 이곳에는 서류를 올리지 않습니다.</p></section>}
  {tab===3&&<><div className={s.days}>{days.map(([d],i)=><button key={d} aria-pressed={date===i} onClick={()=>pick(i)}>{d}</button>)}</div>{timeline}</>}
- {tab===4&&<><section><small>{member.name} 님　·　{member.team_no?member.team_no+"조":"운영진"}</small><h2>이동 조 편성</h2>{info.groups.map(([lead,...rest],i)=><div className={s.line} key={lead}><b>{i+1}조</b><div><strong>조장 {lead}</strong><br/>{rest.join(" · ")}</div></div>)}</section>
+ {tab===4&&guest&&<section><small>이동 4개 조　·　사역 6개 팀</small><h2>사역팀별 준비</h2>{ministries.map((team,i)=><details key={team}><summary>{team}팀</summary><p>{tasks[i]}</p></details>)}</section>}
+ {tab===4&&!guest&&<><section><small>{member.name} 님　·　{member.team_no?member.team_no+"조":"운영진"}</small><h2>이동 조 편성</h2>{info.groups.map(([lead,...rest],i)=><div className={s.line} key={lead}><b>{i+1}조</b><div><strong>조장 {lead}</strong><br/>{rest.join(" · ")}</div></div>)}</section>
  <section><h2>사역팀</h2>{info.teams.map(([lead,...rest],i)=><details key={i}><summary>{ministries[i]}팀　·　팀장 {lead}</summary><p>{rest.join(" · ")}</p>{tasks[i]}</details>)}</section></>}
  {tab===5&&<section><small>2027 LOVE THAILAND　/　12.15 원고</small>
- {chapter<0?<><h2>현장 핸드북</h2><p>텍스트 열람본 · 악보 이미지는 포함되지 않습니다.</p>{chapters.map((t,i)=><button className={s.link} key={t} onClick={()=>go(5,i)}>{String(i+1).padStart(2,"0")}　　 {t}　→</button>)}</>:<>
+ {chapter<0?<><h2>현장 핸드북</h2><p>{guest?"공개 요약본 · 찬양은 제목만 제공됩니다.":"텍스트 열람본"} · 악보 이미지는 포함되지 않습니다.</p>{chapters.map((t,i)=><button className={s.link} key={t} onClick={()=>go(5,i)}>{String(i+1).padStart(2,"0")}　　 {t}　→</button>)}</>:<>
  <h2>{chapters[chapter]}</h2><button onClick={()=>go(5)}>목차</button><button onClick={()=>resize(Math.max(14,size-2))}>가 −</button><button onClick={()=>resize(Math.min(31,size+2))}>가 ＋</button>
  {chapter===4&&<button onClick={()=>go(3)}>최신 일정 보기</button>}
  <article style={{fontSize:size}}>{info.chapters[chapter]}</article>
