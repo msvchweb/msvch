@@ -1,0 +1,25 @@
+.wrap{max-width:760px;margin:auto;width:100%;background:#f5f4ed;min-height:100dvh;padding:0 16px 50px;color:#183b37;font:16px/1.65 system-ui,sans-serif;word-break:keep-all;overflow-wrap:anywhere}
+.wrap header{margin:0 -16px;padding:32px 24px 48px;background:radial-gradient(circle at 83% 48%,#ffd58b 0 30px,transparent 31px),linear-gradient(130deg,#103b37,#23675c);color:white;position:relative;isolation:isolate;overflow:hidden}
+.wrap header:after{content:"";position:absolute;inset:0;clip-path:polygon(0 97%,30% 85%,56% 94%,75% 57%,82% 68%,95% 45%,100% 55%,100% 100%,0 100%);background:#12463f;z-index:-1}
+.wrap h1{font-size:clamp(28px,6vw,42px);margin:30px 0 8px;font-weight:800;letter-spacing:-.055em}
+.wrap h2{font-size:22px;font-weight:750;line-height:1.35;margin:10px 0 16px;letter-spacing:-.045em}
+.wrap h3,.wrap summary{font-weight:700;margin-top:16px;cursor:pointer}
+.wrap small{font-size:12px;font-weight:700;letter-spacing:.05em;color:#99602b}
+.wrap header small,.wrap header strong{color:#ffdc9e}
+.wrap p{font-size:15px;margin:12px 0;color:#546962}
+.wrap header p{color:white}
+.wrap section{border-radius:20px;background:white;padding:21px;margin:16px 0;border:1px solid #e6e7df}
+.row,.days,.wrap nav{display:flex;align-items:center;justify-content:space-between;gap:4px;flex-wrap:wrap}
+.wrap button,.wrap select,.wrap a{cursor:pointer;min-height:44px;display:inline-flex;align-items:center;background:#ebf3ed;color:#145449;padding:8px 12px;border-radius:12px;font-size:14px;font-weight:650;margin:3px 3px 3px 0}
+.wrap nav{background:white;position:sticky;top:0;z-index:2;border-radius:15px;margin:-19px 0 18px;box-shadow:0 5px 20px #19363412;padding:5px;gap:0}
+.wrap nav button,.days button{flex:1;justify-content:center;padding:4px 0;margin:0;background:transparent;font-size:clamp(12px,3.4vw,16px)}
+.wrap button[aria-current],.wrap button[aria-pressed=true]{background:#176052;color:white}
+.line,.wrap label{display:flex;gap:15px;align-items:baseline;border-top:1px solid #e9eee9;padding:15px 0}
+.line b{min-width:54px;color:#167869}
+.wrap input,.wrap progress{accent-color:#19695b}
+.wrap input{width:18px;height:18px;flex-shrink:0}
+.wrap progress,.wrap button.link{display:block;width:100%;margin-bottom:10px;text-align:left}
+.wrap article{white-space:pre-wrap;line-height:1.94;margin:20px 0}
+.wrap select{max-width:100%}
+.wrap header .row{font-size:14px}
+@media(max-width:380px){.wrap header small{font-size:10px}.wrap header{padding-inline:16px}.wrap section{padding:16px}}
