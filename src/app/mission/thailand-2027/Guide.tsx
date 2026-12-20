@@ -7,8 +7,8 @@ import s from "./guide.module.css";
 type Info={days:string[][];groups:string[][];teams:string[][];chapters:string[]};
 type Member={name:string;team_no:number|null;leader:boolean;manager:boolean};
 const menus=["오늘","모임","준비","일정","내 팀","핸드북"];
-const plans=["찬양과 기도 · 내가 주인 삼은","사도행전 1~3장 읽기","성령을 기다리는 제자들 → 오순절 성령 강림과 복음 전파 → 초대교회의 시작","합심기도 · 성령의 인도하심과 복음을 향한 열정, 하나님의 뜻 안에서 시작하는 선교","광고 및 사역팀별 회의"];
-const prep=["여권 유효기간과 항공권 영문명 대조","개인 짐과 상비품 준비","집결 시각 및 차량 확인","사도행전 1~3장 읽기"];
+const firstPlans=["찬양과 기도 · 내가 주인 삼은","사도행전 1~3장 읽기","성령을 기다리는 제자들 → 오순절 성령 강림과 복음 전파 → 초대교회의 시작","합심기도 · 성령의 인도하심과 복음을 향한 열정, 하나님의 뜻 안에서 시작하는 선교","광고 및 사역팀별 회의"];
+const prep=["여권 유효기간과 항공권 영문명 대조","개인 짐과 상비품 준비","집결 시각 및 차량 확인"];
 export default function Guide({info,member,uid}:{info:Info;member:Member;uid:string}){
  const days=info.days;
  const guest=uid==='guest';
@@ -16,9 +16,24 @@ export default function Guide({info,member,uid}:{info:Info;member:Member;uid:str
  const [selected,pick]=useState<number|null>(null),[chapter,read]=useState(-1);
  const [size,resize]=useState(17),[checks,setChecks]=useState<string[]>([]);
  const [alert,show]=useState(false),[warning,warn]=useState("");
+ const [week,setWeek]=useState(2);
+ const passage=["","사도행전 1~3장","사도행전 4~6장","사도행전 7~9장"][week];
+ const title=["","성령의 능력으로 시작되는 선교","어떤 상황에서도 전해지는 복음",passage][week];
+ const nextReading=week===2?"12월 27일 · 사도행전 7~9장":week===1?"12월 20일 · 사도행전 4~6장":"";
+ const plans=week===1?firstPlans:[
+   week===2?"찬양 및 기도 · 나의 모습 나의 소유":"찬양 및 기도",
+   passage+" 본문 읽기",
+   "말씀의 큰 흐름 나눔",
+   "주차별 기도제목 나눔 및 합심기도",
+   "광고 및 사역팀별 회의"
+ ];
  const key="thai27."+uid;
  useEffect(()=>{
-   const tick=()=>setOffset(localDate(new Date()));
+   const tick=()=>{
+     const now=new Date();
+     setOffset(localDate(now));
+     setWeek(now.getTime()>=Date.parse("2026-12-27T00:00:00+09:00")?3:now.getTime()>=Date.parse("2026-12-20T00:00:00+09:00")?2:1);
+   };
    const timer=setInterval(tick,30000);
    const start=setTimeout(()=>{tick();try{setChecks(JSON.parse(localStorage.getItem(key)||"[]"))}catch{warn("기기 저장소를 사용할 수 없습니다.")}},0);
    return ()=>{clearTimeout(start);clearInterval(timer)};
@@ -28,7 +43,7 @@ export default function Guide({info,member,uid}:{info:Info;member:Member;uid:str
  const [label,place,...items]=days[date];
  if(date>0&&date<5)items.unshift("07:00|기상 · 아침예배 · 짐 정리","08:00|아침 식사");
  const go=(n:number,c=-1)=>{setTab(n);read(c);pick(null);show(false);window.scrollTo(0,0)};
- const personal=[...prep,...tasks.filter((_,i)=>!guest && info.teams[i].includes(member.name))];
+ const personal=[...prep,passage+" 읽기",...tasks.filter((_,i)=>!guest && info.teams[i].includes(member.name))];
  function check(t:string){const next=checks.includes(t)?checks.filter(v=>v!==t):[...checks,t];
    try{localStorage.setItem(key,JSON.stringify(next));setChecks(next)}catch{warn("저장하지 못했습니다. 브라우저 설정을 확인하세요.")}}
  const progress=personal.filter(v=>checks.includes(v)).length;
@@ -46,15 +61,18 @@ export default function Guide({info,member,uid}:{info:Info;member:Member;uid:str
  <p>주태국 대사관　+66-2-481-6000<br/>24시간 긴급전화　+66-81-914-5803<br/>영사안전콜센터　+82-2-3210-0404</p><button onClick={()=>show(false)}>닫기</button></section>}
  <nav>{menus.map((m,i)=><button key={m} aria-current={i===tab?"page":undefined} onClick={()=>go(i)}>{m}</button>)}</nav>
  {tab===0&&<>
- {offset!==null&&offset<0?<><section><small>준비 모임　/　01　·　12월 13일</small><h2>성령의 능력으로 시작되는 선교</h2><p>사도행전 1~3장　·　다음 모임 자료 준비 중</p><button onClick={()=>go(1)}>모임 순서 보기 →</button></section>
+ {offset!==null&&offset<0?<><section><small>준비 모임　/　{week}주차 · 12월 {6+week*7}일</small><h2>{title}</h2>{week!==3&&<p>{passage}</p>}{nextReading&&<p>다음 모임 · {nextReading}</p>}<button onClick={()=>go(1)}>모임 순서 보기 →</button></section>
  <section><div className={s.row}><h2>나의 준비</h2><b>{progress} / {personal.length}</b></div><progress value={progress} max={personal.length}/><button onClick={()=>go(2)}>{personal.find(v=>!checks.includes(v))||"준비 목록 확인"} →</button></section></>:offset!==null&&timeline}
  <section><small>FIELD GUIDE</small><h2>현장에서 바로 찾기</h2>{[5,7,10].map(i=><button key={i} onClick={()=>go(5,i)}>{chapters[i]} ↗</button>)}</section></>}
- {tab===1&&<section><small>01　/　2026. 12. 13 주일</small><h2>성령의 능력으로 시작되는 선교</h2>{plans.map((p,i)=><div key={p} className={s.line}><b>{i<4?"5분":"회의"}</b>{p}</div>)}<h3>매주 함께 드리는 기도</h3><p>선교팀이 한마음으로 연합하도록, 선교사님과 몽족 어린이들에게 하나님의 사랑이 전해지도록, 일정 가운데 건강과 안전을 지켜 주시고 지속적인 열매가 맺히도록 기도합니다.</p></section>}
+ {tab===1&&<section><small>{week}주차　/　2026. 12. {6+week*7} 주일</small><h2>{title}</h2>
+ {week===2&&<><h3>{passage}</h3><ul><li>복음을 담대하게 전하는 사도들</li><li>초대교회의 믿음과 나눔</li><li>교회의 성장과 섬김</li></ul>
+ <h3>기도제목</h3><ol><li>어떤 상황에서도 복음을 부끄러워하지 않는 믿음을 갖도록.</li><li>선교팀 안에 사랑과 나눔, 섬김이 넘치도록.</li><li>각자 맡은 역할을 기쁨으로 감당하도록.</li></ol></>}
+ <h3>모임 진행 순서</h3>{plans.map((p,i)=><div key={p} className={s.line}><b>{i<4?"5분":"회의"}</b>{p}</div>)}<h3>매주 함께 드리는 기도</h3><p>선교팀이 한마음으로 연합하도록, 선교사님과 몽족 어린이들에게 하나님의 사랑이 전해지도록, 일정 가운데 건강과 안전을 지켜 주시고 지속적인 열매가 맺히도록 기도합니다.</p>{nextReading&&<><h3>다음 모임</h3><p>{nextReading}</p></>}</section>}
  {tab===2&&<section><small>이 기기에 저장　·　{progress} / {personal.length}</small><h2>개인·담당 사역 준비</h2>{personal.map(t=><label key={t}><input type="checkbox" checked={checks.includes(t)} onChange={()=>check(t)}/>{t}</label>)}<p role="status">{warning}</p>
  <h3>학생 출국 서류 · 확인 중</h3><p>부모님 미동행 또는 한 분 동행 여부에 따라 동의서와 가족관계 증빙, 여권 사본의 필요 여부를 담당자와 확인해 주세요. 이곳에는 서류를 올리지 않습니다.</p></section>}
  {tab===3&&<><div className={s.days}>{days.map(([d],i)=><button key={d} aria-pressed={date===i} onClick={()=>pick(i)}>{d}</button>)}</div>{timeline}</>}
- {tab===4&&guest&&<section><small>이동 4개 조　·　사역 6개 팀</small><h2>사역팀별 준비</h2>{ministries.map((team,i)=><details key={team}><summary>{team}팀</summary><p>{tasks[i]}</p></details>)}</section>}
- {tab===4&&!guest&&<><section><small>{member.name} 님　·　{member.team_no?member.team_no+"조":"운영진"}</small><h2>이동 조 편성</h2>{info.groups.map(([lead,...rest],i)=><div className={s.line} key={lead}><b>{i+1}조</b><div><strong>조장 {lead}</strong><br/>{rest.join(" · ")}</div></div>)}</section>
+ {tab===4&&guest&&<section><small>이동 3개 조　·　사역 6개 팀</small><h2>사역팀별 준비</h2>{ministries.map((team,i)=><details key={team}><summary>{team}팀</summary><p>{tasks[i]}</p></details>)}</section>}
+ {tab===4&&!guest&&<><section><small>{member.name} 님　·　{member.team_no?member.team_no+"조":member.manager?"운영진":"조 미배정"}</small><h2>이동 조 편성</h2>{info.groups.map(([lead,deputy,...rest],i)=><div className={s.line} key={lead}><b>{i+1}조</b><div><strong>팀장 {lead}</strong> · 부팀장 {deputy}<br/>{rest.join(" · ")}</div></div>)}</section>
  <section><h2>사역팀</h2>{info.teams.map(([lead,...rest],i)=><details key={i}><summary>{ministries[i]}팀　·　팀장 {lead}</summary><p>{rest.join(" · ")}</p>{tasks[i]}</details>)}</section></>}
  {tab===5&&<section><small>2027 LOVE THAILAND　/　12.15 원고</small>
  {chapter<0?<><h2>현장 핸드북</h2><p>{guest?"공개 요약본 · 찬양은 제목만 제공됩니다.":"텍스트 열람본"} · 악보 이미지는 포함되지 않습니다.</p>{chapters.map((t,i)=><button className={s.link} key={t} onClick={()=>go(5,i)}>{String(i+1).padStart(2,"0")}　　 {t}　→</button>)}</>:<>
@@ -66,7 +84,7 @@ export default function Guide({info,member,uid}:{info:Info;member:Member;uid:str
 }
 
 function Roll({date,info,member,events}:{date:number;info:Info;member:Member;events:string[]}){
- const [group,select]=useState(member.team_no||1),[event,choose]=useState(0);
+ const [group,select]=useState(member.team_no && info.groups[member.team_no-1] ? member.team_no : 1),[event,choose]=useState(0);
  const [rows,update]=useState<Record<string,string>>({}),[msg,setMsg]=useState("조회 중"),[busy,lock]=useState(false);
  const stop=date+"-"+event;
  useEffect(()=>{let live=true;const db=createClient();
