@@ -53,8 +53,8 @@ export default function Guide({info,member,uid}:{info:Info;member:Member;uid:str
  {tab===2&&<section><small>이 기기에 저장　·　{progress} / {personal.length}</small><h2>개인·담당 사역 준비</h2>{personal.map(t=><label key={t}><input type="checkbox" checked={checks.includes(t)} onChange={()=>check(t)}/>{t}</label>)}<p role="status">{warning}</p>
  <h3>학생 출국 서류 · 확인 중</h3><p>부모님 미동행 또는 한 분 동행 여부에 따라 동의서와 가족관계 증빙, 여권 사본의 필요 여부를 담당자와 확인해 주세요. 이곳에는 서류를 올리지 않습니다.</p></section>}
  {tab===3&&<><div className={s.days}>{days.map(([d],i)=><button key={d} aria-pressed={date===i} onClick={()=>pick(i)}>{d}</button>)}</div>{timeline}</>}
- {tab===4&&guest&&<section><small>이동 4개 조　·　사역 6개 팀</small><h2>사역팀별 준비</h2>{ministries.map((team,i)=><details key={team}><summary>{team}팀</summary><p>{tasks[i]}</p></details>)}</section>}
- {tab===4&&!guest&&<><section><small>{member.name} 님　·　{member.team_no?member.team_no+"조":"운영진"}</small><h2>이동 조 편성</h2>{info.groups.map(([lead,...rest],i)=><div className={s.line} key={lead}><b>{i+1}조</b><div><strong>조장 {lead}</strong><br/>{rest.join(" · ")}</div></div>)}</section>
+ {tab===4&&guest&&<section><small>이동 3개 조　·　사역 6개 팀</small><h2>사역팀별 준비</h2>{ministries.map((team,i)=><details key={team}><summary>{team}팀</summary><p>{tasks[i]}</p></details>)}</section>}
+ {tab===4&&!guest&&<><section><small>{member.name} 님　·　{member.team_no?member.team_no+"조":member.manager?"운영진":"조 미배정"}</small><h2>이동 조 편성</h2>{info.groups.map(([lead,deputy,...rest],i)=><div className={s.line} key={lead}><b>{i+1}조</b><div><strong>팀장 {lead}</strong> · 부팀장 {deputy}<br/>{rest.join(" · ")}</div></div>)}</section>
  <section><h2>사역팀</h2>{info.teams.map(([lead,...rest],i)=><details key={i}><summary>{ministries[i]}팀　·　팀장 {lead}</summary><p>{rest.join(" · ")}</p>{tasks[i]}</details>)}</section></>}
  {tab===5&&<section><small>2027 LOVE THAILAND　/　12.15 원고</small>
  {chapter<0?<><h2>현장 핸드북</h2><p>{guest?"공개 요약본 · 찬양은 제목만 제공됩니다.":"텍스트 열람본"} · 악보 이미지는 포함되지 않습니다.</p>{chapters.map((t,i)=><button className={s.link} key={t} onClick={()=>go(5,i)}>{String(i+1).padStart(2,"0")}　　 {t}　→</button>)}</>:<>
@@ -66,7 +66,7 @@ export default function Guide({info,member,uid}:{info:Info;member:Member;uid:str
 }
 
 function Roll({date,info,member,events}:{date:number;info:Info;member:Member;events:string[]}){
- const [group,select]=useState(member.team_no||1),[event,choose]=useState(0);
+ const [group,select]=useState(member.team_no && info.groups[member.team_no-1] ? member.team_no : 1),[event,choose]=useState(0);
  const [rows,update]=useState<Record<string,string>>({}),[msg,setMsg]=useState("조회 중"),[busy,lock]=useState(false);
  const stop=date+"-"+event;
  useEffect(()=>{let live=true;const db=createClient();
