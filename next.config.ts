@@ -88,7 +88,7 @@ const nextConfig: NextConfig = {
    * 원인을 찾기 어려운 실패가 나느니 404 로 눈에 띄게 실패하는 편이 낫다.
    */
   async rewrites() {
-    const routes = [{ source: "/astra", destination: "/astra/index.html" }];
+    const routes = [{ source: "/motion-lab", destination: "/motion-lab/index.html" }];
     const origin = process.env.R2_PUBLIC_ORIGIN?.replace(/\/$/, "");
     if (origin) routes.push({ source: "/cdn/:path*", destination: `${origin}/:path*` });
     return routes;
@@ -148,7 +148,7 @@ const nextConfig: NextConfig = {
         ],
       },
       {
-        source: "/astra/:file(index\\.html)?",
+        source: "/motion-lab/:file(index\\.html)?",
         headers: [
           {
             key: "Content-Security-Policy",
@@ -175,6 +175,7 @@ const nextConfig: NextConfig = {
         permanent: true,
       },
       // 기존 유지
+      { source: "/astra/:file(index\\.html)?", destination: "/motion-lab", permanent: true },
       { source: "/post/:slug", destination: "/notice/:slug", permanent: true },
       { source: "/home-1", destination: "/", permanent: true },
       { source: "/members", destination: "/login", permanent: true },

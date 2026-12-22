@@ -1,9 +1,9 @@
 import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
-import { byId, cards, catalog, defaults, findCards, groups } from "../../public/astra/catalog.js";
-import { dictionary } from "../../public/astra/dictionary.js";
-import { composeScenes, makePrompt } from "../../public/astra/prompts.js";
-import { graphPoints } from "../../public/astra/preview.js";
+import { byId, cards, catalog, defaults, findCards, groups } from "../../public/motion-lab/catalog.js";
+import { dictionary } from "../../public/motion-lab/dictionary.js";
+import { composeScenes, makePrompt } from "../../public/motion-lab/prompts.js";
+import { graphPoints } from "../../public/motion-lab/preview.js";
 
 describe("모션 효과 사전과 실습 연결", () => {
   it("원본의 키와 전체 프롬프트를 순서대로 보존한다", () => {
