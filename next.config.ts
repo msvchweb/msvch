@@ -148,6 +148,16 @@ const nextConfig: NextConfig = {
         ],
       },
       {
+        // The standalone Thai reader plays embedded MP3s.
+        source: "/mission/thailand-2027/Thai-MakHam.html",
+        headers: [
+          {
+            key: "Content-Security-Policy",
+            value: "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; media-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+          },
+        ],
+      },
+      {
         source: "/motion-lab/:file(index\\.html)?",
         headers: [
           {
