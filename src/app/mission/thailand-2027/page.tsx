@@ -26,6 +26,26 @@ async function teamView() {
 
 export default async function Page() {
   const team = await teamView();
-  if (team) return <Guide {...team}/>;
-  return <Guide info={publicGuide} uid="guest" member={{name:"",team_no:null,leader:false,manager:false}}/>;
+  return (
+    <>
+      <a
+        href="/mission/thailand-2027/Thai-MakHam.html"
+        target="_blank"
+        rel="noopener noreferrer"
+        style={{
+          display: "flex", alignItems: "center", justifyContent: "space-between",
+          maxWidth: 760, margin: "0 auto", padding: "14px 20px",
+          background: "#ffdf9e", color: "#103b37", fontSize: 15, fontWeight: 700,
+        }}
+      >
+        <span>핸드북 · 태국어 발음 듣기</span>
+        <span>11~18쪽 ↗</span>
+      </a>
+      {team ? (
+        <Guide {...team} />
+      ) : (
+        <Guide info={publicGuide} uid="guest" member={{name:"",team_no:null,leader:false,manager:false}} />
+      )}
+    </>
+  );
 }
