@@ -1,18 +1,13 @@
-import { createClient } from "@/lib/supabase/server";
+import { requireMissionMember } from "./access";
 import Guide from "./Guide";
 import { publicGuide } from "./public-guide";
-import { cookies } from "next/headers";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "2027 태국 단기선교", robots: { index: false, follow: false } };
 
 async function teamView() {
-  const jar = await cookies();
-  if (!jar.getAll().some(({name}) => name.startsWith("sb-") && name.includes("-auth-token"))) return null;
+  const { db, user } = await requireMissionMember("/mission/thailand-2027");
   try {
-    const db = await createClient();
-    const { data: { user } } = await db.auth.getUser();
-    if (!user) return null;
     const {data: member} = await db.from("thai27_members").select("name,team_no,leader,manager").eq("id",user.id).maybeSingle();
     if (!member) return null;
     const {data} = await db.storage.from("thai27").download("mission.json");

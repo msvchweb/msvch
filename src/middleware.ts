@@ -11,13 +11,16 @@ function loginRedirect(request: NextRequest) {
 }
 
 export async function middleware(request: NextRequest) {
+  const path = request.nextUrl.pathname;
+  const isThailandMission =
+    path === "/mission/thailand-2027" || path.startsWith("/mission/thailand-2027/");
   let response = NextResponse.next({ request });
 
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
 
   if (!supabaseUrl || !supabaseAnonKey) {
-    return response;
+    return isThailandMission ? loginRedirect(request) : response;
   }
 
   const supabase = createServerClient(supabaseUrl, supabaseAnonKey, {
@@ -41,7 +44,10 @@ export async function middleware(request: NextRequest) {
     data: { user },
   } = await supabase.auth.getUser();
 
-  const path = request.nextUrl.pathname;
+  if (isThailandMission) {
+    if (!user || user.is_anonymous) return loginRedirect(request);
+    response.headers.set("Cache-Control", "private, no-store");
+  }
 
   // Protect member-only pages
   if (path.startsWith("/groups") && !user) {
@@ -85,6 +91,7 @@ export async function middleware(request: NextRequest) {
 
 export const config = {
   matcher: [
+    "/mission/thailand-2027/:path*",
     "/groups/:path*",
     "/admin/:path*",
     "/profile/:path*",
