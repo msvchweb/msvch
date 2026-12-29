@@ -46,7 +46,10 @@ export async function middleware(request: NextRequest) {
 
   if (isThailandMission) {
     if (!user || user.is_anonymous) return loginRedirect(request);
-    response.headers.set("Cache-Control", "private, no-store");
+    // 발음 묶음은 주소에 버전이 있어 라우트가 정한 캐시를 그대로 쓴다.
+    if (!path.startsWith("/mission/thailand-2027/handbook/audio/")) {
+      response.headers.set("Cache-Control", "private, no-store");
+    }
   }
 
   // Protect member-only pages

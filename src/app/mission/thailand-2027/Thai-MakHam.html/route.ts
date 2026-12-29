@@ -1,20 +1,12 @@
-import { createReadStream } from "node:fs";
-import { join } from "node:path";
-import { Readable } from "node:stream";
+import { redirect } from "next/navigation";
 import { requireMissionMember } from "../access";
 
 export const dynamic = "force-dynamic";
 
+/** 예전 발음 듣기 주소로 공유된 링크를 핸드북의 같은 쪽으로 보낸다. */
 export async function GET(request: Request) {
-  const { search } = new URL(request.url);
+  const { search, searchParams } = new URL(request.url);
   await requireMissionMember("/mission/thailand-2027/Thai-MakHam.html" + search);
-  const file = createReadStream(
-    join(process.cwd(), "src/app/mission/thailand-2027/_assets/Thai-MakHam.html"),
-  );
-  return new Response(Readable.toWeb(file) as ReadableStream<Uint8Array>, {
-    headers: {
-      "Content-Type": "text/html; charset=utf-8",
-      "Cache-Control": "private, no-store",
-    },
-  });
+  const page = searchParams.get("page") ?? "";
+  redirect("/mission/thailand-2027/handbook?p=" + (/^1[1-8]$/.test(page) ? page : "11"));
 }
