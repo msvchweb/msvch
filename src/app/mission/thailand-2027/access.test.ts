@@ -69,9 +69,9 @@ describe("Thailand mission access", () => {
     const page = await Page();
     expect(page.props.children[1].props.uid).toBe("guest");
     expect(mock.download).not.toHaveBeenCalled();
-    const audio = await GET(request(reader));
-    expect(audio.headers.get("cache-control")).toContain("no-store");
-    expect(await audio.text()).toContain("태국어 듣기");
+    await expect(GET(request(reader))).rejects.toMatchObject({
+      digest: expect.stringContaining("/mission/thailand-2027/handbook?p=16"),
+    });
   });
 
   it("preserves the registered team view", async () => {

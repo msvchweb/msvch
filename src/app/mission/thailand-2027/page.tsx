@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { requireMissionMember } from "./access";
 import Guide from "./Guide";
 import { publicGuide } from "./public-guide";
@@ -23,19 +24,17 @@ export default async function Page() {
   const team = await teamView();
   return (
     <>
-      <a
-        href="/mission/thailand-2027/Thai-MakHam.html"
-        target="_blank"
-        rel="noopener noreferrer"
+      <Link
+        href="/mission/thailand-2027/handbook"
         style={{
           display: "flex", alignItems: "center", justifyContent: "space-between",
-          maxWidth: 760, margin: "0 auto", padding: "14px 20px",
+          width: "100%", maxWidth: 760, margin: "0 auto", padding: "14px 20px",
           background: "#ffdf9e", color: "#103b37", fontSize: 15, fontWeight: 700,
         }}
       >
-        <span>핸드북 · 태국어 발음 듣기</span>
-        <span>11~18쪽 ↗</span>
-      </a>
+        <span>모바일 핸드북 · 태국어 듣기와 찬양</span>
+        <span>열기 →</span>
+      </Link>
       {team ? (
         <Guide {...team} />
       ) : (

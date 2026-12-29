@@ -12,14 +12,13 @@
 .row,.days,.wrap nav{display:flex;align-items:center;justify-content:space-between;gap:4px;flex-wrap:wrap}
 .wrap button,.wrap select,.wrap a{cursor:pointer;min-height:44px;display:inline-flex;align-items:center;background:#ebf3ed;color:#145449;padding:8px 12px;border-radius:12px;font-size:14px;font-weight:650;margin:3px 3px 3px 0}
 .wrap nav{background:white;position:sticky;top:0;z-index:2;border-radius:15px;margin:-19px 0 18px;box-shadow:0 5px 20px #19363412;padding:5px;gap:0}
-.wrap nav button,.days button{flex:1;justify-content:center;padding:4px 0;margin:0;background:transparent;font-size:clamp(12px,3.4vw,16px)}
+.wrap nav button,.wrap nav a,.days button{flex:1;justify-content:center;padding:4px 0;margin:0;background:transparent;font-size:clamp(12px,3.4vw,16px)}
 .wrap button[aria-current],.wrap button[aria-pressed=true]{background:#176052;color:white}
 .line,.wrap label{display:flex;gap:15px;align-items:baseline;border-top:1px solid #e9eee9;padding:15px 0}
 .line b{min-width:54px;color:#167869}
 .wrap input,.wrap progress{accent-color:#19695b}
 .wrap input{width:18px;height:18px;flex-shrink:0}
-.wrap progress,.wrap button.link{display:block;width:100%;margin-bottom:10px;text-align:left}
-.wrap article{white-space:pre-wrap;line-height:1.94;margin:20px 0}
+.wrap progress{display:block;width:100%;margin-bottom:10px;text-align:left}
 .wrap select{max-width:100%}
 .wrap header .row{font-size:14px}
 @media(max-width:380px){.wrap header small{font-size:10px}.wrap header{padding-inline:16px}.wrap section{padding:16px}}

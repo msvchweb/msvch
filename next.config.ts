@@ -32,6 +32,7 @@ const nextConfig: NextConfig = {
     "/admin": ["./UPDATES.md"],
     "/admin/updates": ["./UPDATES.md"],
     "/updates": ["./UPDATES.md"],
+    "/mission/thailand-2027/handbook/audio/*/*": ["./src/app/mission/thailand-2027/handbook/_content/audio/*.json"],
   },
   images: {
     /**
@@ -138,22 +139,12 @@ const nextConfig: NextConfig = {
               "script-src 'self' 'unsafe-inline' 'unsafe-eval'",
               "style-src 'self' 'unsafe-inline'",
               `img-src 'self' ${cdnUrl?.origin ?? ""} https://*.ytimg.com https://*.supabase.co https://lh3.googleusercontent.com https://*.kakaocdn.net data: blob:`,
-              `media-src 'self' ${cdnUrl?.origin ?? ""} https://*.supabase.co`,
+              `media-src 'self' blob: data: ${cdnUrl?.origin ?? ""} https://*.supabase.co`,
               // youtube-nocookie: 모바일 주보 영상. 재생 전까지 추적 쿠키를 심지 않는다.
               "frame-src https://www.youtube.com https://www.youtube-nocookie.com https://www.google.com",
               `connect-src 'self' ${r2ApiOrigin} ${showcaseSocketOrigin} ${gameSocketOrigin} https://*.supabase.co https://generativelanguage.googleapis.com https://accounts.google.com https://kauth.kakao.com https://kapi.kakao.com`,
               "font-src 'self'",
             ].join("; "),
-          },
-        ],
-      },
-      {
-        // The standalone Thai reader plays embedded MP3s.
-        source: "/mission/thailand-2027/Thai-MakHam.html",
-        headers: [
-          {
-            key: "Content-Security-Policy",
-            value: "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; media-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
           },
         ],
       },
