@@ -47,12 +47,16 @@
        "page": 4
       },
       {
-       "title": "사역팀구성/업무분장",
+       "title": "선교 조직 · 사역팀 구성",
        "page": 6
       },
       {
-       "title": "팀편성/집회순서(Ⅰ,Ⅱ)",
+       "title": "조 편성 · 집회 순서 · 비상연락",
        "page": 7
+      },
+      {
+       "title": "집회 · 숙소 임시 배정",
+       "page": 8
       },
       {
        "title": "업무분장(2)",
@@ -161,7 +165,7 @@
    "folio": "4",
    "slug": "4",
    "kind": "teams",
-   "title": "사역팀 구성",
+   "title": "선교 조직 · 사역팀 구성",
    "blocks": [],
    "locked": true
   },
@@ -170,7 +174,7 @@
    "folio": "5",
    "slug": "5",
    "kind": "meeting",
-   "title": "팀 편성 · 집회 순서",
+   "title": "조 편성 · 집회 순서 · 비상연락",
    "blocks": [],
    "locked": true
   },
@@ -179,7 +183,7 @@
    "folio": "6",
    "slug": "6",
    "kind": "assembly",
-   "title": "집회",
+   "title": "집회 · 숙소 임시 배정",
    "blocks": [],
    "locked": true
   },

@@ -1,3 +1,4 @@
+import { z } from "zod";
 import Link from "next/link";
 import { requireMissionMember } from "./access";
 import Guide from "./Guide";
@@ -6,14 +7,25 @@ import { publicGuide } from "./public-guide";
 export const dynamic = "force-dynamic";
 export const metadata = { title: "2027 태국 단기선교", robots: { index: false, follow: false } };
 
+const rows = z.array(z.array(z.string()).min(2));
+const missionData = z.object({
+  days: rows.length(6),
+  groups: rows.length(3),
+  teams: rows.length(6),
+  teamNames: z.array(z.string()).length(6),
+  officers: rows.min(1),
+  rooms: rows.min(1),
+  contacts: rows.min(1),
+});
+
 async function teamView() {
   const { db, user } = await requireMissionMember("/mission/thailand-2027");
   try {
     const {data: member} = await db.from("thai27_members").select("name,team_no,leader,manager").eq("id",user.id).maybeSingle();
     if (!member) return null;
-    const {data} = await db.storage.from("thai27").download("mission.json");
+    const {data} = await db.storage.from("thai27").download("handbook.json");
     if (!data) return null;
-    const info = JSON.parse(await data.text());
+    const info = missionData.parse(JSON.parse(await data.text()).mission);
     return {info,member,uid:user.id};
   } catch {
     return null;

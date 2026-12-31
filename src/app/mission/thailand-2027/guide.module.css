@@ -22,3 +22,7 @@
 .wrap select{max-width:100%}
 .wrap header .row{font-size:14px}
 @media(max-width:380px){.wrap header small{font-size:10px}.wrap header{padding-inline:16px}.wrap section{padding:16px}}
+.line .time{flex:0 0 25%;font-size:14px;font-variant-numeric:tabular-nums}
+.activity{min-width:0;flex:1}
+.activity p{margin:4px 0;white-space:pre-line}
+.activity small{display:block;letter-spacing:normal}
