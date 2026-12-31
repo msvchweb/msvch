@@ -5,7 +5,7 @@ import {createClient} from "@/lib/supabase/client";
 import {ministries,tasks,localDate} from "./data";
 import s from "./guide.module.css";
 
-type Info={days:string[][];groups:string[][];teams:string[][];chapters:string[]};
+type Info={days:string[][];groups:string[][];teams:string[][];contacts:string[][];rooms:string[][];officers:string[][];teamNames:string[]};
 type Member={name:string;team_no:number|null;leader:boolean;manager:boolean};
 const menus=["오늘","모임","준비","일정","내 팀"];
 const handbook="/mission/thailand-2027/handbook";
@@ -43,7 +43,8 @@ export default function Guide({info,member,uid}:{info:Info;member:Member;uid:str
  const today=Math.max(0,Math.min(5,offset??0));
  const date=tab===0?today:selected??today;
  const [label,place,...items]=days[date];
- if(date>0&&date<5)items.unshift("07:00|기상 · 아침예배 · 짐 정리","08:00|아침 식사");
+ const groupNo=info.groups.findIndex(group=>group.some(name=>name.split(" ")[0]===member.name))+1 || member.team_no;
+ const room=info.rooms.find(([,names])=>names.split(/\s+/).includes(member.name))?.[0];
  const go=(n:number)=>{setTab(n);pick(null);show(false);window.scrollTo(0,0)};
  const personal=[...prep,passage+" 읽기",...tasks.filter((_,i)=>!guest && info.teams[i].includes(member.name))];
  function check(t:string){const next=checks.includes(t)?checks.filter(v=>v!==t):[...checks,t];
@@ -51,16 +52,19 @@ export default function Guide({info,member,uid}:{info:Info;member:Member;uid:str
  const progress=personal.filter(v=>checks.includes(v)).length;
  const status=offset===null?"2027.02":offset<0?"D−"+(-offset):offset>5?"일정 종료":"DAY 0"+(offset+1);
  const timeline=<section><small>02 / {label}요일　·　예정</small><h2>{place}</h2>
- {items.map(it=>{const [time,action]=it.split("|");return <div className={s.line} key={it}><b>{time}</b><span>{action}</span></div>})}
+ {items.map(it=>{const [time,action,detail,note]=it.split("|");
+   return <div className={s.line} key={it}>
+     <b className={s.time}>{time||"미정"}</b>
+     <div className={s.activity}><strong>{action}</strong>{detail&&<p>{detail}</p>}{note&&<small>{note}</small>}</div>
+   </div>})}
  <p>출발·도착 지역 시각 기준입니다. 귀국편은 항공권과 대조해 주세요.</p>
  {(member.manager||member.leader)&&<Roll key={date} date={date} info={info} member={member} events={items}/>}</section>;
  return <main className={s.wrap}>
- <header><div className={s.row}><small>MSVCH　 /　 LOVE THAILAND</small><button aria-expanded={alert} onClick={()=>show(!alert)}>비상연락</button></div>
+ <header><div className={s.row}><small>MSVCH　 /　 LOVE THAILAND</small>{!guest&&<button aria-expanded={alert} onClick={()=>show(!alert)}>비상연락</button>}</div>
  <h1>{tab?menus[tab]:"태국 단기선교"}</h1>
  <div className={s.row}><span>2027. 2. 14 — 19　·　치앙마이</span><strong>{status}</strong></div></header>
- {alert&&<section><h2>비상연락</h2><p>핸드북 원고 기준 · 번호 확인 필요</p>
- {!guest&&info.chapters[0].split("현지 교회 및 사역자 연락처").pop()?.split("\n").map((v,i)=><div key={i}>{v}</div>)}
- <p>주태국 대사관　+66-2-481-6000<br/>24시간 긴급전화　+66-81-914-5803<br/>영사안전콜센터　+82-2-3210-0404</p><button onClick={()=>show(false)}>닫기</button></section>}
+ {!guest&&alert&&<section><h2>비상연락</h2><p>핸드북 원고 기준 · 번호 확인 필요</p>
+ {info.contacts.map(([name,tel])=><div key={name} className={s.line}><div>{name}<br/><a href={"tel:"+tel.replace(/[^+0-9]/g,"")}>{tel}</a></div></div>)}<button onClick={()=>show(false)}>닫기</button></section>}
  <nav>{menus.map((m,i)=><button key={m} aria-current={i===tab?"page":undefined} onClick={()=>go(i)}>{m}</button>)}<Link href={handbook}>핸드북</Link></nav>
  {tab===0&&<>
  {offset!==null&&offset<0?<><section><small>준비 모임　/　{week}주차 · 12월 {6+week*7}일</small><h2>{title}</h2>{week!==3&&<p>{passage}</p>}{nextReading&&<p>다음 모임 · {nextReading}</p>}<button onClick={()=>go(1)}>모임 순서 보기 →</button></section>
@@ -73,9 +77,15 @@ export default function Guide({info,member,uid}:{info:Info;member:Member;uid:str
  {tab===2&&<section><small>이 기기에 저장　·　{progress} / {personal.length}</small><h2>개인·담당 사역 준비</h2>{personal.map(t=><label key={t}><input type="checkbox" checked={checks.includes(t)} onChange={()=>check(t)}/>{t}</label>)}<p role="status">{warning}</p>
  <h3>학생 출국 서류 · 확인 중</h3><p>부모님 미동행 또는 한 분 동행 여부에 따라 동의서와 가족관계 증빙, 여권 사본의 필요 여부를 담당자와 확인해 주세요. 이곳에는 서류를 올리지 않습니다.</p></section>}
  {tab===3&&<><div className={s.days}>{days.map(([d],i)=><button key={d} aria-pressed={date===i} onClick={()=>pick(i)}>{d}</button>)}</div>{timeline}</>}
- {tab===4&&guest&&<section><small>이동 3개 조　·　사역 6개 팀</small><h2>사역팀별 준비</h2>{ministries.map((team,i)=><details key={team}><summary>{team}팀</summary><p>{tasks[i]}</p></details>)}</section>}
- {tab===4&&!guest&&<><section><small>{member.name} 님　·　{member.team_no?member.team_no+"조":member.manager?"운영진":"조 미배정"}</small><h2>이동 조 편성</h2>{info.groups.map(([lead,deputy,...rest],i)=><div className={s.line} key={lead}><b>{i+1}조</b><div><strong>팀장 {lead}</strong> · 부팀장 {deputy}<br/>{rest.join(" · ")}</div></div>)}</section>
- <section><h2>사역팀</h2>{info.teams.map(([lead,...rest],i)=><details key={i}><summary>{ministries[i]}팀　·　팀장 {lead}</summary><p>{rest.join(" · ")}</p>{tasks[i]}</details>)}</section></>}
+ {tab===4&&guest&&<section><small>이동 3개 조　·　사역 6개 팀</small><h2>사역팀별 준비</h2>{ministries.map((team,i)=><details key={team}><summary>{team}</summary><p>{tasks[i]}</p></details>)}</section>}
+ {tab===4&&!guest&&<><section><small>{member.name} 님　·　{groupNo?groupNo+"조":member.manager?"운영진":"조 미배정"}{room&&" · "+room+" (임시)"}</small><h2>이동 조 편성</h2>{info.groups.map(([lead,...rest],i)=><div className={s.line} key={lead}><b>{i+1}조</b><div><strong>조장 {lead}</strong><br/>{rest.join(" · ")}</div></div>)}</section>
+ <section><h2>숙소 임시 배정</h2>
+ {info.rooms.map(([number,names,remark])=><div className={s.line} key={number}>
+   <b>{number}</b><div>{names}{remark&&<p>{remark}</p>}</div>
+ </div>)}</section>
+ <section><h2>선교 조직 · 업무분장</h2>
+ {info.officers.map(([role,...names])=><div className={s.line} key={role}><b>{role}</b><span>{names.join(" · ")}</span></div>)}</section>
+ <section><h2>사역팀</h2>{info.teams.map(([lead,...rest],i)=><details key={i}><summary>{info.teamNames[i]}　·　팀장 {lead}</summary><p>{rest.join(" · ")}</p>{tasks[i]}</details>)}</section></>}
  </main>
 }
 
@@ -91,7 +101,7 @@ function Roll({date,info,member,events}:{date:number;info:Info;member:Member;eve
  lock(true);const {error}=await createClient().from("thai27_roll").upsert({stop,team_no:group,person,state},{onConflict:"stop,team_no,person"});
  if(error)setMsg("저장 실패 · 새로고침해 주세요");else update({...rows,[person]:state});lock(false)}
  return <details><summary>집결 인원 확인</summary>
- <select aria-label="집결 순서" disabled={busy} value={event} onChange={e=>{setMsg("조회 중");choose(+e.target.value)}}>{events.map((v,i)=><option key={v} value={i}>{v.replace("|"," ")}</option>)}</select>
+ <select aria-label="집결 순서" disabled={busy} value={event} onChange={e=>{setMsg("조회 중");choose(+e.target.value)}}>{events.map((v,i)=><option key={v} value={i}>{v.split("|").slice(0,2).join(" ")}</option>)}</select>
  {member.manager&&<select aria-label="조 선택" disabled={busy} value={group} onChange={e=>{setMsg("조회 중");select(+e.target.value)}}>{info.groups.map((_,i)=><option key={i} value={i+1}>{i+1}조</option>)}</select>}
  {msg||info.groups[group-1].map(name=><div className={s.row} key={name}>{name}<select aria-label={name} disabled={busy} value={rows[name]||"미확인"} onChange={e=>save(name,e.target.value)}>{["미확인","확인","확인 필요"].map(t=><option key={t}>{t}</option>)}</select></div>)}</details>
 }

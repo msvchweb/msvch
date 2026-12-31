@@ -78,9 +78,17 @@ describe("Thailand mission access", () => {
     mock.getUser.mockResolvedValue({ data: { user: { id: "team" } } });
     const member = { name: "test", team_no: 1, leader: false, manager: false };
     mock.from.mockReturnValue({ select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: member }) }) }) });
-    mock.download.mockResolvedValue({ data: new Blob(["{}"]) });
+    const mission = {
+      days: Array(6).fill(["14 일", "경로"]), teams: Array(6).fill(["팀장", "팀원"]),
+      groups: Array(3).fill(["조장", "조원"]), teamNames: Array(6).fill("사역팀"),
+      officers: [["역할", "이름"]], rooms: [["1호실", "팀원"]], contacts: [["기관", "전화"]],
+    };
+    mock.download.mockResolvedValue({ data: new Blob([JSON.stringify({ mission, pages: ["private"] })]) });
     const page = await Page();
     expect(page.props.children[1].props).toMatchObject({ uid: "team", member });
-    expect(mock.download).toHaveBeenCalledWith("mission.json");
+    expect(mock.download).toHaveBeenCalledWith("handbook.json");
+    expect(page.props.children[1].props.info).toEqual(mission);
+    mock.download.mockResolvedValue({ data: new Blob(["{}"]) });
+    expect((await Page()).props.children[1].props.uid).toBe("guest");
   });
 });
