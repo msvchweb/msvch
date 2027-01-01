@@ -1,6 +1,6 @@
 "use client";
 import {useEffect,useState} from "react";
-import {boardRoot,openTeams} from "./boards/teams";
+import {boardRoot,teams} from "./boards/teams";
 import Link from "next/link";
 import {createClient} from "@/lib/supabase/client";
 import {ministryNames,organizationNames,tasks,localDate} from "./data";
@@ -97,7 +97,7 @@ export default function Guide({info,member,uid}:{info:Info;member:Member;uid:str
  {tab===4&&<section>
    <h2>사역팀 구성</h2>
    {ministryRows.map(({label,fields}) => {
-     const board = openTeams.find(([,name]) => name === label);
+     const board = teams.find(([,name]) => name === label);
      return <div className={s.ministry} key={label}>
        {fields.length ? <details>
          <summary>{label}</summary>

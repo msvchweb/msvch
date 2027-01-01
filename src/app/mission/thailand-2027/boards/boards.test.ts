@@ -65,17 +65,31 @@ beforeEach(() => {
 });
 
 describe("사역 게시판", () => {
-  it("시범 팀에만 접근하고 다른 팀의 직접 요청은 서비스 조회 전에 거절한다", async () => {
-    expect(teams.filter(([slug]) => findTeam(slug))).toEqual([
-      [team, "풍선아트"],
-    ]);
+  it("8개 사역팀에 서로 다른 게시판 주소를 배정한다", () => {
+    expect(new Set(teams.map(([slug]) => slug)).size).toBe(8);
+    expect(new Set(teams.map(([, label]) => label)).size).toBe(8);
+  });
+  it.each(teams)("%s 글은 주소의 팀에 저장한다", async (slug, label) => {
+    expect(findTeam(slug)?.[1]).toBe(label);
+    const response = await POST(
+      new Request("https://example.org/submit", {
+        method: "POST",
+        headers: { "x-thai-board": "1" },
+        body: JSON.stringify({ ...fields, board_id: "other" }),
+      }),
+      { params: Promise.resolve({ team: slug }) },
+    );
+    expect(response.status).toBe(200);
+    expect(insert).toHaveBeenCalledWith(expect.objectContaining({ board_id: slug }));
+  });
+  it("미등록 팀 요청은 서비스 조회 전에 거절한다", async () => {
     await expect(
       POST(
         new Request("https://example.org", {
           method: "POST",
           headers: { "x-thai-board": "1" },
         }),
-        { params: Promise.resolve({ team: "k-pop" }) },
+        { params: Promise.resolve({ team: "unknown-team" }) },
       ),
     ).rejects.toThrow();
     expect(mocks.service).not.toHaveBeenCalled();
