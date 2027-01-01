@@ -1,4 +1,5 @@
 import Image from "next/image";
+import { BoardText } from "./BoardText";
 import type { ReactNode } from "react";
 import { isAllowedBoardImageUrl } from "@/lib/validation";
 
@@ -21,7 +22,7 @@ import { isAllowedBoardImageUrl } from "@/lib/validation";
 // 마이그레이션 종료 시 한쪽만 정리되어 정책이 어긋날 수 있다.
 const isAllowedImageUrl = isAllowedBoardImageUrl;
 
-/** **굵게** 인라인만 처리 — 나머지는 텍스트 노드. (XSS 안전) */
+/** 회의록의 강조 표시 안에서도 게시판 링크를 처리한다. */
 function renderInline(text: string, keyPrefix: string): ReactNode[] {
   const parts = text.split(/(\*\*[^*]+\*\*)/g);
   return parts.map((part, i) => {
@@ -29,11 +30,11 @@ function renderInline(text: string, keyPrefix: string): ReactNode[] {
     if (bold) {
       return (
         <strong key={`${keyPrefix}-b-${i}`} className="font-semibold text-gray-900">
-          {bold[1]}
+          <BoardText>{bold[1]}</BoardText>
         </strong>
       );
     }
-    return <span key={`${keyPrefix}-t-${i}`}>{part}</span>;
+    return <BoardText key={`${keyPrefix}-t-${i}`}>{part}</BoardText>;
   });
 }
 

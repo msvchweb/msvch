@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import Image from "next/image";
+import { BoardText } from "@/components/ui/BoardText";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowLeft, Trash2, Loader2 } from "lucide-react";
@@ -107,7 +108,7 @@ export function BoardPostDetail({
         </div>
 
         <div className="mt-5 whitespace-pre-wrap text-sm leading-relaxed text-gray-700">
-          {post.content}
+          <BoardText>{post.content}</BoardText>
         </div>
 
         {post.images.length > 0 && (
@@ -169,7 +170,7 @@ export function BoardPostDetail({
                   )}
                 </div>
                 <p className="whitespace-pre-wrap text-gray-700">
-                  {c.content}
+                  <BoardText>{c.content}</BoardText>
                 </p>
               </li>
             ))
