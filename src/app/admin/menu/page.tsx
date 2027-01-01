@@ -147,6 +147,12 @@ const allGroups: MenuGroup[] = [
     title: "회원관리",
     items: [
       {
+        label: "태국 선교팀 관리",
+        href: "/admin/thai27",
+        description: "팀원 등록·이동 조·게시판 실명 승인",
+        icon: Users,
+      },
+      {
         label: "회원관리",
         href: "/admin/members",
         description: "권한·역할 관리",

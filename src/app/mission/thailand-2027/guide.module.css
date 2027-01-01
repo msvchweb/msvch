@@ -34,3 +34,7 @@
 
 .ministry{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:start;border-top:1px solid #e9eee9;padding:10px 0}
 .ministry strong,.ministry summary{margin:0;padding:10px 0}
+.ministry details{min-width:0}
+.recent{margin:8px 0}
+.recent a{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin:0;padding:7px 0;min-height:38px;background:transparent;border-radius:0;color:#14685c}
+.recent a:hover,.recent a:focus-visible{text-decoration:underline}
