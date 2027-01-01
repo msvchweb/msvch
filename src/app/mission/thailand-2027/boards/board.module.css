@@ -43,6 +43,15 @@
 .form [role="alert"] {
   color: #a9371c;
 }
+.form article a {
+  display: inline;
+  background: transparent;
+  margin: 0;
+  padding: 0;
+  font: inherit;
+  color: #12675d;
+  text-decoration: underline;
+}
 .form article {
   white-space: pre-wrap;
   margin: 16px 0;

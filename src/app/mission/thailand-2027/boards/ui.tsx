@@ -2,6 +2,7 @@
 import { useState, useRef, useEffect, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import Image from "next/image";
+import { BoardText } from "@/components/ui/BoardText";
 import Lightbox from "yet-another-react-lightbox";
 import Zoom from "yet-another-react-lightbox/plugins/zoom";
 import "yet-another-react-lightbox/styles.css";
@@ -350,7 +351,7 @@ export function Detail({
                 timeZone: "Asia/Seoul",
               })}
             </span>
-            <article>{post.content}</article>
+            <article><BoardText>{post.content}</BoardText></article>
             <div className={s.photos}>
               {slides.map((slide, i) => (
                 <button
@@ -405,7 +406,7 @@ export function Detail({
                 timeZone: "Asia/Seoul",
               })}
             </span>
-            <article>{c.content}</article>
+            <article><BoardText>{c.content}</BoardText></article>
           </div>
         ))}
         {message}

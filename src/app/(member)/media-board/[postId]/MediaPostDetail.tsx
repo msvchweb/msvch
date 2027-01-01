@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import Image from "next/image";
+import { BoardText } from "@/components/ui/BoardText";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowLeft, Trash2, Loader2 } from "lucide-react";
@@ -175,7 +176,7 @@ export function MediaPostDetail({
                     </button>
                   )}
                 </div>
-                <p className="whitespace-pre-wrap text-gray-700">{c.content}</p>
+                <p className="whitespace-pre-wrap text-gray-700"><BoardText>{c.content}</BoardText></p>
               </li>
             ))
           )}
