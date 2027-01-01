@@ -1,0 +1,75 @@
+.list.list a {
+  display: block;
+  background: white;
+  border-bottom: 1px solid #e2e9e6;
+  border-radius: 0;
+  padding: 16px 0;
+  font-size: 17px;
+}
+.list span,
+.meta {
+  display: block;
+  color: #597068;
+  font-size: 14px;
+  font-weight: 400;
+  margin-top: 5px;
+}
+.form.form input,
+.form textarea {
+  display: block;
+  width: 100%;
+  height: auto;
+  padding: 12px;
+  border: 1px solid #a9beb7;
+  border-radius: 10px;
+  margin: 10px 0;
+  font-size: 16px;
+  box-sizing: border-box;
+}
+.form textarea {
+  min-height: 100px;
+  resize: vertical;
+}
+.form button[type="submit"],
+.form button.primary {
+  background: #155849;
+  color: white;
+  padding-inline: 20px;
+}
+.form button:disabled {
+  opacity: 0.5;
+  cursor: wait;
+}
+.form [role="alert"] {
+  color: #a9371c;
+}
+.form article {
+  white-space: pre-wrap;
+  margin: 16px 0;
+  overflow-wrap: anywhere;
+}
+.photos {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(140px, 100%), 1fr));
+  gap: 8px;
+  margin-block: 12px;
+}
+.photos img {
+  width: 100%;
+  border-radius: 10px;
+  object-fit: cover;
+  aspect-ratio: 1;
+}
+.photos button.picture {
+  padding: 0;
+  display: block;
+  width: 100%;
+  margin: 0;
+}
+.reply {
+  padding: 14px 0;
+  border-top: 1px solid #e2e9e6;
+}
+.reply button {
+  float: right;
+}

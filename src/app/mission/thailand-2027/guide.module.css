@@ -31,3 +31,6 @@
 .duty b{color:#167869;font-size:14px}
 .duty p,.duty small{grid-column:1/-1;margin:4px 0 0}
 .duty small{letter-spacing:normal;font-size:14px}
+
+.ministry{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:start;border-top:1px solid #e9eee9;padding:10px 0}
+.ministry strong,.ministry summary{margin:0;padding:10px 0}
