@@ -196,7 +196,7 @@ function MenuSheet({ open, onClose, pages, current, go, size, setSize, motionSet
       <div className={s.pagelist}>
         {pages.map((page) => (
           <button key={page.slug} type="button" aria-current={page.slug === current.slug ? "page" : undefined} onClick={() => jump(page.slug)}>
-            <b>{page.folio ?? "표지"}</b><span>{page.folio ? page.title : "2027 LOVE THAILAND"}</span>
+            <b>{page.folio ?? (page.slug === "cover" ? "표지" : "속표지")}</b><span>{page.slug === "cover" ? "2027 LOVE THAILAND" : page.title}</span>
           </button>
         ))}
       </div>
