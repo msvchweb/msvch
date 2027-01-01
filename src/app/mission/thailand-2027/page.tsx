@@ -14,6 +14,9 @@ const missionData = z.object({
   teams: rows.length(6),
   teamNames: z.array(z.string()).length(6),
   officers: rows.min(1),
+  duties: z.array(z.object({
+    role: z.string(), detail: z.string(), owner: z.string(), note: z.string(),
+  })).optional(),
   rooms: rows.min(1),
   contacts: rows.min(1),
 });

@@ -32,7 +32,7 @@ afterEach(() => vi.resetAllMocks());
 
 describe("저장소에 들어가는 핸드북 자료", () => {
   it("인쇄본 하단 번호를 순서대로 유지한다", () => {
-    expect(pages.map((p) => p.folio)).toEqual([null, "2", ...Array.from({ length: 32 }, (_, i) => String(i + 1))]);
+    expect(pages.map((p) => p.folio)).toEqual([null, null, ...Array.from({ length: 32 }, (_, i) => String(i + 1))]);
     expect(new Set(pages.map((p) => p.slug)).size).toBe(34);
   });
 

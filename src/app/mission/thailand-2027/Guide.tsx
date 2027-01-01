@@ -5,7 +5,8 @@ import {createClient} from "@/lib/supabase/client";
 import {ministries,tasks,localDate} from "./data";
 import s from "./guide.module.css";
 
-type Info={days:string[][];groups:string[][];teams:string[][];contacts:string[][];rooms:string[][];officers:string[][];teamNames:string[]};
+type Duty={role:string;detail:string;owner:string;note:string};
+type Info={duties?:Duty[];days:string[][];groups:string[][];teams:string[][];contacts:string[][];rooms:string[][];officers:string[][];teamNames:string[]};
 type Member={name:string;team_no:number|null;leader:boolean;manager:boolean};
 const menus=["오늘","모임","준비","일정","내 팀"];
 const handbook="/mission/thailand-2027/handbook";
@@ -83,7 +84,15 @@ export default function Guide({info,member,uid}:{info:Info;member:Member;uid:str
  {info.rooms.map(([number,names,remark])=><div className={s.line} key={number}>
    <b>{number}</b><div>{names}{remark&&<p>{remark}</p>}</div>
  </div>)}</section>
- <section><h2>선교 조직 · 업무분장</h2>
+ {info.duties?.length ? <section><h2>사전 준비 업무 분장</h2>
+ {info.duties.map(({role,detail,owner,note})=>
+   <div className={s.duty} key={role}>
+     <strong>{role}</strong><b>담당　{owner}</b>
+     {detail && detail!=="-" && <p>{detail}</p>}
+     {note && <small>비고　{note}</small>}
+   </div>)}
+ </section> : null}
+ <section><h2>선교 조직 · 현지 업무분장</h2>
  {info.officers.map(([role,...names])=><div className={s.line} key={role}><b>{role}</b><span>{names.join(" · ")}</span></div>)}</section>
  <section><h2>사역팀</h2>{info.teams.map(([lead,...rest],i)=><details key={i}><summary>{info.teamNames[i]}　·　팀장 {lead}</summary><p>{rest.join(" · ")}</p>{tasks[i]}</details>)}</section></>}
  </main>

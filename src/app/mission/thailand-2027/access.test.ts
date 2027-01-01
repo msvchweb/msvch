@@ -81,6 +81,7 @@ describe("Thailand mission access", () => {
     const mission = {
       days: Array(6).fill(["14 일", "경로"]), teams: Array(6).fill(["팀장", "팀원"]),
       groups: Array(3).fill(["조장", "조원"]), teamNames: Array(6).fill("사역팀"),
+      duties: [{ role: "역할", detail: "내용", owner: "담당", note: "비고" }],
       officers: [["역할", "이름"]], rooms: [["1호실", "팀원"]], contacts: [["기관", "전화"]],
     };
     mock.download.mockResolvedValue({ data: new Blob([JSON.stringify({ mission, pages: ["private"] })]) });
