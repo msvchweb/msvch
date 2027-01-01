@@ -89,6 +89,13 @@ describe("Thailand mission access", () => {
     expect(page.props.children[1].props).toMatchObject({ uid: "team", member });
     expect(mock.download).toHaveBeenCalledWith("handbook.json");
     expect(page.props.children[1].props.info).toEqual(mission);
+    const ministries = [{ label: "풍선아트", fields: [{ name: "담당", text: "담당자" }] }];
+    const pages = [{ slug: "4", blocks: [
+      { type: "h2", text: "선교 조직" }, { type: "cards", rows: [] },
+      { type: "h2", text: "사역팀 구성" }, { type: "cards", rows: ministries },
+    ] }];
+    mock.download.mockResolvedValue({ data: new Blob([JSON.stringify({ mission, pages })]) });
+    expect((await Page()).props.children[1].props.info).toEqual({ ...mission, ministries });
     mock.download.mockResolvedValue({ data: new Blob(["{}"]) });
     expect((await Page()).props.children[1].props.uid).toBe("guest");
   });

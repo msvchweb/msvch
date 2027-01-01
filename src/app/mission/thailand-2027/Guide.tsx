@@ -1,12 +1,14 @@
 "use client";
 import {useEffect,useState} from "react";
+import {boardRoot,openTeams} from "./boards/teams";
 import Link from "next/link";
 import {createClient} from "@/lib/supabase/client";
-import {ministries,tasks,localDate} from "./data";
+import {ministryNames,organizationNames,tasks,localDate} from "./data";
 import s from "./guide.module.css";
 
 type Duty={role:string;detail:string;owner:string;note:string};
-type Info={duties?:Duty[];days:string[][];groups:string[][];teams:string[][];contacts:string[][];rooms:string[][];officers:string[][];teamNames:string[]};
+type Ministry = { label: string; fields: { name: string; text: string }[] };
+type Info={ministries?:Ministry[];duties?:Duty[];days:string[][];groups:string[][];teams:string[][];contacts:string[][];rooms:string[][];officers:string[][];teamNames:string[]};
 type Member={name:string;team_no:number|null;leader:boolean;manager:boolean};
 const menus=["오늘","모임","준비","일정","내 팀"];
 const handbook="/mission/thailand-2027/handbook";
@@ -25,6 +27,7 @@ const prep=["여권 유효기간과 항공권 영문명 대조","개인 짐과 �
 export default function Guide({info,member,uid}:{info:Info;member:Member;uid:string}){
  // The imported weekday for 주일 may be abbreviated to 주.
  const days=info.days.map(([date,...items])=>[date.replace(/ 주(?:일)?$/, " 일"),...items]);
+ const ministryRows: Ministry[] = info.ministries ?? ministryNames.map(label => ({ label, fields: [] }));
  const guest=uid==='guest';
  const [tab,setTab]=useState(0),[offset,setOffset]=useState<number|null>(null);
  const [selected,pick]=useState<number|null>(null);
@@ -50,7 +53,7 @@ export default function Guide({info,member,uid}:{info:Info;member:Member;uid:str
      setWeek(Math.max(1,meetings.filter(m=>m.start<=now.getTime()).length));
    };
    const timer=setInterval(tick,30000);
-   const start=setTimeout(()=>{tick();try{setChecks(JSON.parse(localStorage.getItem(key)||"[]"))}catch{warn("기기 저장소를 사용할 수 없습니다.")}},0);
+   const start=setTimeout(()=>{tick();if(new URLSearchParams(location.search).get("tab")==="teams")setTab(4);try{setChecks(JSON.parse(localStorage.getItem(key)||"[]"))}catch{warn("기기 저장소를 사용할 수 없습니다.")}},0);
    return ()=>{clearTimeout(start);clearInterval(timer)};
  },[key]);
  const today=Math.max(0,Math.min(5,offset??0));
@@ -91,7 +94,20 @@ export default function Guide({info,member,uid}:{info:Info;member:Member;uid:str
  {tab===2&&<section><small>이 기기에 저장　·　{progress} / {personal.length}</small><h2>개인·담당 사역 준비</h2>{personal.map(t=><label key={t}><input type="checkbox" checked={checks.includes(t)} onChange={()=>check(t)}/>{t}</label>)}<p role="status">{warning}</p>
  <h3>학생 출국 서류 · 확인 중</h3><p>부모님 미동행 또는 한 분 동행 여부에 따라 동의서와 가족관계 증빙, 여권 사본의 필요 여부를 담당자와 확인해 주세요. 이곳에는 서류를 올리지 않습니다.</p></section>}
  {tab===3&&<><div className={s.days}>{days.map(([d],i)=><button key={d} aria-pressed={date===i} onClick={()=>pick(i)}>{d}</button>)}</div>{timeline}</>}
- {tab===4&&guest&&<section><small>이동 3개 조　·　사역 6개 팀</small><h2>사역팀별 준비</h2>{ministries.map((team,i)=><details key={team}><summary>{team}</summary><p>{tasks[i]}</p></details>)}</section>}
+ {tab===4&&<section>
+   <h2>사역팀 구성</h2>
+   {ministryRows.map(({label,fields}) => {
+     const board = openTeams.find(([,name]) => name === label);
+     return <div className={s.ministry} key={label}>
+       {fields.length ? <details>
+         <summary>{label}</summary>
+         {fields.map(field => <p key={field.name}><strong>{field.name}</strong>　{field.text}</p>)}
+       </details> : <strong>{label}</strong>}
+       {board && <Link href={boardRoot+"/"+board[0]} aria-label={label+" 게시판"}>게시판 →</Link>}
+     </div>;
+   })}
+ </section>}
+ {tab===4&&guest&&<section><small>이동 3개 조　·　선교 조직 6개 팀</small><h2>선교 조직</h2>{organizationNames.map((team,i)=><details key={team}><summary>{team}</summary><p>{tasks[i]}</p></details>)}</section>}
  {tab===4&&!guest&&<><section><small>{member.name} 님　·　{groupNo?groupNo+"조":member.manager?"운영진":"조 미배정"}{room&&" · "+room+" (임시)"}</small><h2>이동 조 편성</h2>{info.groups.map(([lead,...rest],i)=><div className={s.line} key={lead}><b>{i+1}조</b><div><strong>조장 {lead}</strong><br/>{rest.join(" · ")}</div></div>)}</section>
  <section><h2>숙소 임시 배정</h2>
  {info.rooms.map(([number,names,remark])=><div className={s.line} key={number}>
@@ -105,9 +121,9 @@ export default function Guide({info,member,uid}:{info:Info;member:Member;uid:str
      {note && <small>비고　{note}</small>}
    </div>)}
  </section> : null}
- <section><h2>선교 조직 · 현지 업무분장</h2>
+ <section><h2>사역지에서의 업무분장</h2>
  {info.officers.map(([role,...names])=><div className={s.line} key={role}><b>{role}</b><span>{names.join(" · ")}</span></div>)}</section>
- <section><h2>사역팀</h2>{info.teams.map(([lead,...rest],i)=><details key={i}><summary>{info.teamNames[i]}　·　팀장 {lead}</summary><p>{rest.join(" · ")}</p>{tasks[i]}</details>)}</section></>}
+ <section><h2>선교 조직</h2>{info.teams.map(([lead,...rest],i)=><details key={i}><summary>{info.teamNames[i]}　·　팀장 {lead}</summary><p>{rest.join(" · ")}</p>{tasks[i]}</details>)}</section></>}
  </main>
 }
 

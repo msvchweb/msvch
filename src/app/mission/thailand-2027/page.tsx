@@ -21,6 +21,25 @@ const missionData = z.object({
   contacts: rows.min(1),
 });
 
+const ministryCards = z.object({
+  type: z.literal("cards"),
+  rows: z.array(z.object({
+    label: z.string().trim().min(1),
+    fields: z.array(z.object({ name: z.string(), text: z.string() })),
+  })).min(1),
+});
+
+function readMinistries(pages: unknown) {
+  const index = z.array(z.object({ slug: z.string(), blocks: z.array(z.unknown()) })).safeParse(pages);
+  if (!index.success) return;
+  const blocks = index.data.find(page => page.slug === "4")?.blocks;
+  if (!blocks) return;
+  const heading = z.object({ type: z.literal("h2"), text: z.literal("사역팀 구성") });
+  const position = blocks.findIndex(block => heading.safeParse(block).success);
+  if (position < 0) return;
+  return ministryCards.safeParse(blocks[position + 1]).data?.rows;
+}
+
 async function teamView() {
   const { db, user } = await requireMissionMember("/mission/thailand-2027");
   try {
@@ -28,7 +47,8 @@ async function teamView() {
     if (!member) return null;
     const {data} = await db.storage.from("thai27").download("handbook.json");
     if (!data) return null;
-    const info = missionData.parse(JSON.parse(await data.text()).mission);
+    const book = JSON.parse(await data.text());
+    const info = { ...missionData.parse(book.mission), ministries: readMinistries(book.pages) };
     return {info,member,uid:user.id};
   } catch {
     return null;

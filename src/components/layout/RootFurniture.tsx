@@ -21,7 +21,8 @@ export function RootFurniture({
   const isShowcase = pathname === "/ai-course/showcase" || pathname.startsWith("/ai-course/showcase/");
 
   // Showcase views supply their own main landmark and navigation.
-  if (isShowcase || pathname === "/mission/thailand-2027" || pathname === "/mission/thailand-2027/handbook") return <>{children}</>;
+  if (isShowcase || pathname === "/mission/thailand-2027" || pathname === "/mission/thailand-2027/handbook" ||
+      pathname.startsWith("/mission/thailand-2027/boards/")) return <>{children}</>;
   if (pathname === "/teamgame" || pathname.startsWith("/teamgame/")) {
     return <>{children}</>;
   }
