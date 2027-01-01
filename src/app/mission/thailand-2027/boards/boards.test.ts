@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { findTeam, teams } from "./teams";
 import { POST } from "./[team]/submit/route";
 import { GET } from "./[team]/photos/[photo]/route";
+import { GET as recent } from "./[team]/recent/route";
 
 const mocks = vi.hoisted(() => ({ service: vi.fn(), member: vi.fn() }));
 vi.mock("server-only", () => ({}));
@@ -55,7 +56,7 @@ beforeEach(() => {
       is: vi.fn().mockReturnThis(),
       lte: vi.fn().mockReturnThis(),
       order: vi.fn().mockReturnThis(),
-      limit: async () => ({ data: [] }),
+      limit: vi.fn().mockResolvedValue({ data: [] }),
       insert,
       data,
     };
@@ -65,6 +66,18 @@ beforeEach(() => {
 });
 
 describe("사역 게시판", () => {
+  it("선택한 팀의 최근 제목 두 개만 게시판 순서로 조회한다", async () => {
+    const response = await recent(new Request("https://example.org/recent"), { params });
+    const posts = query.mock.results.at(-1)?.value;
+    expect(posts.select).toHaveBeenCalledWith("id,title");
+    expect(posts.eq).toHaveBeenCalledWith("board_id", team);
+    expect(posts.order.mock.calls).toEqual([
+      ["created_at", { ascending: false }],
+      ["id", { ascending: false }],
+    ]);
+    expect(posts.limit).toHaveBeenCalledWith(2);
+    expect(await response.json()).toEqual([]);
+  });
   it("8개 사역팀에 서로 다른 게시판 주소를 배정한다", () => {
     expect(new Set(teams.map(([slug]) => slug)).size).toBe(8);
     expect(new Set(teams.map(([, label]) => label)).size).toBe(8);

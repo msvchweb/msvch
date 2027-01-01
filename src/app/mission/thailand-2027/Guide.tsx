@@ -8,6 +8,38 @@ import s from "./guide.module.css";
 
 type Duty={role:string;detail:string;owner:string;note:string};
 type Ministry = { label: string; fields: { name: string; text: string }[] };
+type RecentPost = { id: string; title: string };
+
+function MinistryDetails({label, fields, team}: Ministry & {team?: string}) {
+  const [open, setOpen] = useState(false);
+  const [posts, setPosts] = useState<RecentPost[] | null>();
+  const base = boardRoot + "/" + team;
+  useEffect(() => {
+    if (!open || !team) return;
+    const controller = new AbortController();
+    fetch(base + "/recent", { signal: controller.signal, cache: "no-store" })
+      .then(response => response.ok && !response.redirected ? response.json() : null)
+      .then(rows => { if (!controller.signal.aborted) setPosts(rows); })
+      .catch(() => { if (!controller.signal.aborted) setPosts(null); });
+    return () => controller.abort();
+  }, [base, open, team]);
+
+  return <details onToggle={event => {
+    setOpen(event.currentTarget.open);
+    if (!event.currentTarget.open) setPosts(undefined);
+  }}>
+    <summary>{label}</summary>
+    {fields.map(field => <p key={field.name}><strong>{field.name}</strong>　{field.text}</p>)}
+    {team && open && (posts === undefined ? <p>최근 글 불러오는 중…</p> :
+      posts === null ? <p>최근 글을 불러오지 못했습니다.</p> :
+      posts.length === 0 ? <p>아직 게시글이 없습니다.</p> : <div className={s.recent}>
+        <small>최근 글</small>
+        {posts.map(post => <Link key={post.id} href={base+"/"+post.id} title={post.title}>
+          {post.title}
+        </Link>)}
+      </div>)}
+  </details>;
+}
 type Info={ministries?:Ministry[];duties?:Duty[];days:string[][];groups:string[][];teams:string[][];contacts:string[][];rooms:string[][];officers:string[][];teamNames:string[]};
 type Member={name:string;team_no:number|null;leader:boolean;manager:boolean};
 const menus=["오늘","모임","준비","일정","내 팀"];
@@ -59,7 +91,7 @@ export default function Guide({info,member,uid}:{info:Info;member:Member;uid:str
  const today=Math.max(0,Math.min(5,offset??0));
  const date=tab===0?today:selected??today;
  const [label,place,...items]=days[date];
- const groupNo=info.groups.findIndex(group=>group.some(name=>name.split(" ")[0]===member.name))+1 || member.team_no;
+ const groupNo=member.team_no ?? (info.groups.findIndex(group=>group.some(name=>name.split(" ")[0]===member.name))+1);
  const room=info.rooms.find(([,names])=>names.split(/\s+/).includes(member.name))?.[0];
  const go=(n:number)=>{setTab(n);pick(null);show(false);window.scrollTo(0,0)};
  const personal=[...prep,passage+" 읽기",...tasks.filter((_,i)=>!guest && info.teams[i].includes(member.name))];
@@ -99,10 +131,7 @@ export default function Guide({info,member,uid}:{info:Info;member:Member;uid:str
    {ministryRows.map(({label,fields}) => {
      const board = teams.find(([,name]) => name === label);
      return <div className={s.ministry} key={label}>
-       {fields.length ? <details>
-         <summary>{label}</summary>
-         {fields.map(field => <p key={field.name}><strong>{field.name}</strong>　{field.text}</p>)}
-       </details> : <strong>{label}</strong>}
+       {board || fields.length ? <MinistryDetails label={label} fields={fields} team={board?.[0]}/> : <strong>{label}</strong>}
        {board && <Link href={boardRoot+"/"+board[0]} aria-label={label+" 게시판"}>게시판 →</Link>}
      </div>;
    })}

@@ -66,6 +66,7 @@ const baseNav: AdminNavItem[] = [
       "/admin/ai-course-applications",
     ],
   },
+  { label: "태국 선교팀 관리", href: "/admin/thai27", icon: "members" },
   { label: "회원관리", href: "/admin/members", icon: "members" },
 ];
 
