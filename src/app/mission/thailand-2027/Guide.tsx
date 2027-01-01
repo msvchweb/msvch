@@ -10,6 +10,16 @@ type Info={duties?:Duty[];days:string[][];groups:string[][];teams:string[][];con
 type Member={name:string;team_no:number|null;leader:boolean;manager:boolean};
 const menus=["오늘","모임","준비","일정","내 팀"];
 const handbook="/mission/thailand-2027/handbook";
+const meetings = [
+ {date:"2026-12-13",passage:"사도행전 1~3장",title:"성령의 능력으로 시작되는 선교"},
+ {date:"2026-12-20",passage:"사도행전 4~6장",title:"어떤 상황에서도 전해지는 복음"},
+ {date:"2026-12-27",passage:"사도행전 7~9장"},
+ {date:"2027-01-03",passage:"사도행전 10~12장"},
+].map(meeting=>{
+ const [year,month,day]=meeting.date.split("-").map(Number);
+ return {...meeting,start:Date.parse(meeting.date+"T00:00:00+09:00"),
+   label:month+"월 "+day+"일",fullDate:year+". "+month+". "+day};
+});
 const firstPlans=["찬양과 기도 · 내가 주인 삼은","사도행전 1~3장 읽기","성령을 기다리는 제자들 → 오순절 성령 강림과 복음 전파 → 초대교회의 시작","합심기도 · 성령의 인도하심과 복음을 향한 열정, 하나님의 뜻 안에서 시작하는 선교","광고 및 사역팀별 회의"];
 const prep=["여권 유효기간과 항공권 영문명 대조","개인 짐과 상비품 준비","집결 시각 및 차량 확인"];
 export default function Guide({info,member,uid}:{info:Info;member:Member;uid:string}){
@@ -19,10 +29,11 @@ export default function Guide({info,member,uid}:{info:Info;member:Member;uid:str
  const [selected,pick]=useState<number|null>(null);
  const [checks,setChecks]=useState<string[]>([]);
  const [alert,show]=useState(false),[warning,warn]=useState("");
- const [week,setWeek]=useState(2);
- const passage=["","사도행전 1~3장","사도행전 4~6장","사도행전 7~9장"][week];
- const title=["","성령의 능력으로 시작되는 선교","어떤 상황에서도 전해지는 복음",passage][week];
- const nextReading=week===2?"12월 27일 · 사도행전 7~9장":week===1?"12월 20일 · 사도행전 4~6장":"";
+ const [week,setWeek]=useState(1);
+ const meeting=meetings[week-1],nextMeeting=meetings[week];
+ const passage=meeting.passage;
+ const title=meeting.title??passage;
+ const nextReading=nextMeeting?nextMeeting.label+" · "+nextMeeting.passage:"";
  const plans=week===1?firstPlans:[
    week===2?"찬양 및 기도 · 나의 모습 나의 소유":"찬양 및 기도",
    passage+" 본문 읽기",
@@ -35,7 +46,7 @@ export default function Guide({info,member,uid}:{info:Info;member:Member;uid:str
    const tick=()=>{
      const now=new Date();
      setOffset(localDate(now));
-     setWeek(now.getTime()>=Date.parse("2026-12-27T00:00:00+09:00")?3:now.getTime()>=Date.parse("2026-12-20T00:00:00+09:00")?2:1);
+     setWeek(Math.max(1,meetings.filter(m=>m.start<=now.getTime()).length));
    };
    const timer=setInterval(tick,30000);
    const start=setTimeout(()=>{tick();try{setChecks(JSON.parse(localStorage.getItem(key)||"[]"))}catch{warn("기기 저장소를 사용할 수 없습니다.")}},0);
@@ -68,10 +79,10 @@ export default function Guide({info,member,uid}:{info:Info;member:Member;uid:str
  {info.contacts.map(([name,tel])=><div key={name} className={s.line}><div>{name}<br/><a href={"tel:"+tel.replace(/[^+0-9]/g,"")}>{tel}</a></div></div>)}<button onClick={()=>show(false)}>닫기</button></section>}
  <nav>{menus.map((m,i)=><button key={m} aria-current={i===tab?"page":undefined} onClick={()=>go(i)}>{m}</button>)}<Link href={handbook}>핸드북</Link></nav>
  {tab===0&&<>
- {offset!==null&&offset<0?<><section><small>준비 모임　/　{week}주차 · 12월 {6+week*7}일</small><h2>{title}</h2>{week!==3&&<p>{passage}</p>}{nextReading&&<p>다음 모임 · {nextReading}</p>}<button onClick={()=>go(1)}>모임 순서 보기 →</button></section>
+ {offset!==null&&offset<0?<><section><small>준비 모임　/　{week}주차 · {meeting.label}</small><h2>{title}</h2>{meeting.title&&<p>{passage}</p>}{nextReading&&<p>다음 모임 · {nextReading}</p>}<button onClick={()=>go(1)}>모임 순서 보기 →</button></section>
  <section><div className={s.row}><h2>나의 준비</h2><b>{progress} / {personal.length}</b></div><progress value={progress} max={personal.length}/><button onClick={()=>go(2)}>{personal.find(v=>!checks.includes(v))||"준비 목록 확인"} →</button></section></>:offset!==null&&timeline}
  <section><small>FIELD GUIDE</small><h2>현장에서 바로 찾기</h2>{[["11","태국어 생활회화"],["16","영접기도"],["24","찬양"]].map(([p,t])=><Link key={p} href={handbook+"?p="+p}>{t} · {p}쪽 ↗</Link>)}</section></>}
- {tab===1&&<section><small>{week}주차　/　2026. 12. {6+week*7} 주일</small><h2>{title}</h2>
+ {tab===1&&<section><small>{week}주차　/　{meeting.fullDate} 주일</small><h2>{title}</h2>
  {week===2&&<><h3>{passage}</h3><ul><li>복음을 담대하게 전하는 사도들</li><li>초대교회의 믿음과 나눔</li><li>교회의 성장과 섬김</li></ul>
  <h3>기도제목</h3><ol><li>어떤 상황에서도 복음을 부끄러워하지 않는 믿음을 갖도록.</li><li>선교팀 안에 사랑과 나눔, 섬김이 넘치도록.</li><li>각자 맡은 역할을 기쁨으로 감당하도록.</li></ol></>}
  <h3>모임 진행 순서</h3>{plans.map((p,i)=><div key={p} className={s.line}><b>{i<4?"5분":"회의"}</b>{p}</div>)}<h3>매주 함께 드리는 기도</h3><p>선교팀이 한마음으로 연합하도록, 선교사님과 몽족 어린이들에게 하나님의 사랑이 전해지도록, 일정 가운데 건강과 안전을 지켜 주시고 지속적인 열매가 맺히도록 기도합니다.</p>{nextReading&&<><h3>다음 모임</h3><p>{nextReading}</p></>}</section>}
