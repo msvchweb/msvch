@@ -23,7 +23,8 @@ const meetings = [
 const firstPlans=["찬양과 기도 · 내가 주인 삼은","사도행전 1~3장 읽기","성령을 기다리는 제자들 → 오순절 성령 강림과 복음 전파 → 초대교회의 시작","합심기도 · 성령의 인도하심과 복음을 향한 열정, 하나님의 뜻 안에서 시작하는 선교","광고 및 사역팀별 회의"];
 const prep=["여권 유효기간과 항공권 영문명 대조","개인 짐과 상비품 준비","집결 시각 및 차량 확인"];
 export default function Guide({info,member,uid}:{info:Info;member:Member;uid:string}){
- const days=info.days;
+ // The imported weekday for 주일 may be abbreviated to 주.
+ const days=info.days.map(([date,...items])=>[date.replace(/ 주(?:일)?$/, " 일"),...items]);
  const guest=uid==='guest';
  const [tab,setTab]=useState(0),[offset,setOffset]=useState<number|null>(null);
  const [selected,pick]=useState<number|null>(null);
@@ -63,12 +64,13 @@ export default function Guide({info,member,uid}:{info:Info;member:Member;uid:str
    try{localStorage.setItem(key,JSON.stringify(next));setChecks(next)}catch{warn("저장하지 못했습니다. 브라우저 설정을 확인하세요.")}}
  const progress=personal.filter(v=>checks.includes(v)).length;
  const status=offset===null?"2027.02":offset<0?"D−"+(-offset):offset>5?"일정 종료":"DAY 0"+(offset+1);
- const timeline=<section><small>02 / {label}요일　·　예정</small><h2>{place}</h2>
+ const timeline=<section><small>02 / {label}요일　·　{guest?"일정 요약":"세부 일정"} · 예정</small><h2>{place}</h2>
  {items.map(it=>{const [time,action,detail,note]=it.split("|");
    return <div className={s.line} key={it}>
      <b className={s.time}>{time||"미정"}</b>
      <div className={s.activity}><strong>{action}</strong>{detail&&<p>{detail}</p>}{note&&<small>{note}</small>}</div>
    </div>})}
+ {!guest && date===4 && <p>귀국편 출발은 2월 19일 새벽입니다.</p>}
  <p>출발·도착 지역 시각 기준입니다. 귀국편은 항공권과 대조해 주세요.</p>
  {(member.manager||member.leader)&&<Roll key={date} date={date} info={info} member={member} events={items}/>}</section>;
  return <main className={s.wrap}>
